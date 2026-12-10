@@ -9,17 +9,17 @@
 
 :root {
   color-scheme: light;
-  --app-bg: #F3F7FB;
+  --app-bg: #F8FAFC;
   --app-bg-gradient:
-    radial-gradient(960px circle at 10% -8%, rgba(14, 165, 233, 0.14), transparent 58%),
-    radial-gradient(820px circle at 92% 96%, rgba(20, 184, 166, 0.12), transparent 56%),
-    linear-gradient(155deg, #F8FAFC 0%, #EEF5FC 52%, #EAF6F5 100%);
+    radial-gradient(560px circle at 0% 0%, rgba(14, 165, 233, 0.22) 0%, rgba(14, 165, 233, 0.06) 28%, transparent 56%),
+    radial-gradient(460px circle at 100% 100%, rgba(20, 184, 166, 0.14) 0%, transparent 52%),
+    linear-gradient(160deg, #F8FAFC 0%, #F1F5F9 60%, #F8FAFC 100%);
   --app-fg: #0F172A;
-  --mood-border: rgba(148, 163, 184, 0.35);
+  --mood-border: rgba(148, 163, 184, 0.30);
   --mood-surface: rgba(255, 255, 255, 0.88);
-  --mood-header-bg: rgba(255, 255, 255, 0.86);
-  --mood-header-border: rgba(14, 165, 233, 0.22);
-  --mood-glow-accent: rgba(14, 165, 233, 0.16);
+  --mood-header-bg: rgba(255, 255, 255, 0.68);
+  --mood-header-border: rgba(148, 163, 184, 0.25);
+  --mood-glow-accent: rgba(14, 165, 233, 0.14);
   --chart-grid: rgba(100, 116, 139, 0.20);
   --chart-axis: rgba(51, 65, 85, 0.78);
   --chart-zero: rgba(71, 85, 105, 0.45);
@@ -35,40 +35,36 @@
 }
 
 html:not(.dark)[data-mood="positive"] {
-  --app-bg: #F1FAF6;
+  --app-bg: #F8FAFC;
   --app-bg-gradient:
-    radial-gradient(940px circle at 12% -6%, rgba(16, 185, 129, 0.18), transparent 56%),
-    radial-gradient(880px circle at 90% 96%, rgba(20, 184, 166, 0.15), transparent 55%),
-    linear-gradient(155deg, #F6FCF9 0%, #ECFDF5 54%, #E8F9F5 100%);
-  --mood-border: rgba(16, 185, 129, 0.28);
-  --mood-header-border: rgba(16, 185, 129, 0.26);
+    radial-gradient(580px circle at 0% 0%, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0.12) 24%, transparent 54%),
+    radial-gradient(460px circle at 100% 100%, rgba(16, 185, 129, 0.18) 0%, transparent 48%),
+    linear-gradient(160deg, #F8FAFC 0%, #F1F5F9 60%, #F8FAFC 100%);
   --mood-glow-accent: rgba(16, 185, 129, 0.18);
 }
 
 html:not(.dark)[data-mood="negative"] {
-  --app-bg: #FDF4F5;
+  --app-bg: #F8FAFC;
   --app-bg-gradient:
-    radial-gradient(940px circle at 12% -6%, rgba(244, 63, 94, 0.14), transparent 56%),
-    radial-gradient(880px circle at 92% 96%, rgba(225, 29, 72, 0.13), transparent 55%),
-    linear-gradient(155deg, #FFF9FA 0%, #FFF1F3 52%, #F8F4FA 100%);
-  --mood-border: rgba(244, 63, 94, 0.26);
-  --mood-header-border: rgba(244, 63, 94, 0.24);
+    radial-gradient(580px circle at 0% 0%, rgba(244, 63, 94, 0.30) 0%, rgba(244, 63, 94, 0.10) 24%, transparent 54%),
+    radial-gradient(460px circle at 100% 100%, rgba(225, 29, 72, 0.16) 0%, transparent 48%),
+    linear-gradient(160deg, #F8FAFC 0%, #F1F5F9 60%, #F8FAFC 100%);
   --mood-glow-accent: rgba(244, 63, 94, 0.16);
 }
 
 .dark {
   color-scheme: dark;
-  --app-bg: #070B12;
+  --app-bg: #05070B;
   --app-bg-gradient:
-    radial-gradient(960px circle at 14% -6%, rgba(14, 165, 233, 0.16), transparent 55%),
-    radial-gradient(880px circle at 90% 94%, rgba(20, 184, 166, 0.14), transparent 55%),
-    linear-gradient(155deg, #06090F 0%, #0A1320 54%, #07121C 100%);
+    radial-gradient(620px circle at 0% 0%, rgba(14, 165, 233, 0.28) 0%, rgba(14, 165, 233, 0.08) 25%, transparent 52%),
+    radial-gradient(480px circle at 100% 100%, rgba(20, 184, 166, 0.14) 0%, transparent 48%),
+    linear-gradient(160deg, #05070B 0%, #070A10 60%, #05070B 100%);
   --app-fg: #F1F5F9;
-  --mood-border: rgba(56, 189, 248, 0.16);
-  --mood-surface: rgba(13, 19, 30, 0.78);
-  --mood-header-bg: rgba(9, 14, 22, 0.84);
-  --mood-header-border: rgba(56, 189, 248, 0.18);
-  --mood-glow-accent: rgba(56, 189, 248, 0.22);
+  --mood-border: rgba(255, 255, 255, 0.08);
+  --mood-surface: rgba(12, 16, 24, 0.78);
+  --mood-header-bg: rgba(7, 10, 16, 0.56);
+  --mood-header-border: rgba(255, 255, 255, 0.08);
+  --mood-glow-accent: rgba(56, 189, 248, 0.16);
   --chart-grid: rgba(148, 163, 184, 0.10);
   --chart-axis: rgba(148, 163, 184, 0.58);
   --chart-zero: rgba(148, 163, 184, 0.24);
@@ -84,31 +80,21 @@ html:not(.dark)[data-mood="negative"] {
 }
 
 html.dark[data-mood="positive"] {
-  --app-bg: #060D0B;
+  --app-bg: #05070B;
   --app-bg-gradient:
-    radial-gradient(960px circle at 10% -5%, rgba(16, 185, 129, 0.20), transparent 54%),
-    radial-gradient(880px circle at 92% 96%, rgba(20, 184, 166, 0.22), transparent 56%),
-    radial-gradient(640px circle at 78% 12%, rgba(56, 189, 248, 0.08), transparent 55%),
-    linear-gradient(155deg, #050B0A 0%, #091716 52%, #071215 100%);
-  --mood-border: rgba(16, 185, 129, 0.22);
-  --mood-surface: rgba(10, 20, 20, 0.78);
-  --mood-header-bg: rgba(7, 15, 14, 0.84);
-  --mood-header-border: rgba(16, 185, 129, 0.24);
-  --mood-glow-accent: rgba(16, 185, 129, 0.24);
+    radial-gradient(640px circle at 0% 0%, rgba(16, 185, 129, 0.50) 0%, rgba(16, 185, 129, 0.18) 22%, rgba(16, 185, 129, 0.04) 40%, transparent 56%),
+    radial-gradient(500px circle at 100% 100%, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0.07) 25%, transparent 50%),
+    linear-gradient(160deg, #05070B 0%, #070A10 60%, #05070B 100%);
+  --mood-glow-accent: rgba(16, 185, 129, 0.22);
 }
 
 html.dark[data-mood="negative"] {
-  --app-bg: #080A0F;
+  --app-bg: #05070B;
   --app-bg-gradient:
-    radial-gradient(960px circle at 10% -5%, rgba(225, 29, 72, 0.17), transparent 52%),
-    radial-gradient(920px circle at 92% 96%, rgba(239, 68, 68, 0.22), transparent 56%),
-    radial-gradient(680px circle at 22% 16%, rgba(14, 165, 233, 0.09), transparent 58%),
-    linear-gradient(155deg, #070A10 0%, #110E17 54%, #140B12 100%);
-  --mood-border: rgba(244, 63, 94, 0.22);
-  --mood-surface: rgba(16, 15, 23, 0.78);
-  --mood-header-bg: rgba(11, 12, 19, 0.84);
-  --mood-header-border: rgba(244, 63, 94, 0.24);
-  --mood-glow-accent: rgba(244, 63, 94, 0.24);
+    radial-gradient(640px circle at 0% 0%, rgba(244, 63, 94, 0.48) 0%, rgba(225, 29, 72, 0.17) 22%, rgba(225, 29, 72, 0.04) 40%, transparent 56%),
+    radial-gradient(500px circle at 100% 100%, rgba(239, 68, 68, 0.26) 0%, rgba(225, 29, 72, 0.06) 25%, transparent 50%),
+    linear-gradient(160deg, #05070B 0%, #070A10 60%, #05070B 100%);
+  --mood-glow-accent: rgba(244, 63, 94, 0.22);
 }
 
 @layer base {
@@ -141,7 +127,7 @@ html.dark[data-mood="negative"] {
   }
 }
 
-/* Mood-reactive frosted glass & semantic directional reflection cards */
+/* Mood-reactive frosted glass & semantic corner-glow cards */
 .rd-card-ambient {
   background-color: var(--mood-surface);
   border-color: var(--mood-border);
@@ -150,44 +136,44 @@ html.dark[data-mood="negative"] {
 
 .dark .rd-card-positive {
   background:
-    radial-gradient(280px circle at 15% 15%, rgba(16, 185, 129, 0.18), transparent 72%),
-    linear-gradient(155deg, rgba(14, 29, 25, 0.86) 0%, rgba(10, 17, 24, 0.84) 100%);
-  border-color: rgba(16, 185, 129, 0.32);
+    radial-gradient(240px circle at 0% 0%, rgba(16, 185, 129, 0.24), transparent 68%),
+    rgba(12, 16, 24, 0.78);
+  border-color: rgba(16, 185, 129, 0.26);
 }
 
 html:not(.dark) .rd-card-positive {
   background:
-    radial-gradient(260px circle at 15% 15%, rgba(16, 185, 129, 0.14), transparent 72%),
-    rgba(255, 255, 255, 0.92);
-  border-color: rgba(16, 185, 129, 0.35);
+    radial-gradient(220px circle at 0% 0%, rgba(16, 185, 129, 0.16), transparent 68%),
+    rgba(255, 255, 255, 0.90);
+  border-color: rgba(16, 185, 129, 0.30);
 }
 
 .dark .rd-card-negative {
   background:
-    radial-gradient(280px circle at 15% 15%, rgba(244, 63, 94, 0.20), transparent 72%),
-    linear-gradient(155deg, rgba(32, 15, 22, 0.88) 0%, rgba(12, 16, 24, 0.84) 100%);
-  border-color: rgba(244, 63, 94, 0.34);
+    radial-gradient(240px circle at 0% 0%, rgba(244, 63, 94, 0.24), transparent 68%),
+    rgba(12, 16, 24, 0.78);
+  border-color: rgba(244, 63, 94, 0.28);
 }
 
 html:not(.dark) .rd-card-negative {
   background:
-    radial-gradient(260px circle at 15% 15%, rgba(244, 63, 94, 0.13), transparent 72%),
-    rgba(255, 255, 255, 0.92);
-  border-color: rgba(244, 63, 94, 0.32);
+    radial-gradient(220px circle at 0% 0%, rgba(244, 63, 94, 0.15), transparent 68%),
+    rgba(255, 255, 255, 0.90);
+  border-color: rgba(244, 63, 94, 0.28);
 }
 
 .dark .rd-card-cyan {
   background:
-    radial-gradient(280px circle at 18% 12%, rgba(56, 189, 248, 0.15), transparent 72%),
-    linear-gradient(155deg, rgba(12, 23, 35, 0.88) 0%, rgba(10, 15, 24, 0.84) 100%);
-  border-color: rgba(56, 189, 248, 0.28);
+    radial-gradient(240px circle at 0% 0%, rgba(56, 189, 248, 0.18), transparent 68%),
+    rgba(12, 16, 24, 0.78);
+  border-color: rgba(56, 189, 248, 0.22);
 }
 
 html:not(.dark) .rd-card-cyan {
   background:
-    radial-gradient(260px circle at 18% 12%, rgba(14, 165, 233, 0.12), transparent 72%),
-    rgba(255, 255, 255, 0.92);
-  border-color: rgba(14, 165, 233, 0.28);
+    radial-gradient(220px circle at 0% 0%, rgba(14, 165, 233, 0.13), transparent 68%),
+    rgba(255, 255, 255, 0.90);
+  border-color: rgba(14, 165, 233, 0.25);
 }
 
 @media (max-width: 767px) {

@@ -628,9 +628,7 @@ export function MonitorView({
             return (
               <article
                 key={asset.id}
-                className={`group relative rounded-xl border shadow-xs dark:shadow-none flex flex-col justify-between transition-all backdrop-blur-md ${
-                  isPositive ? 'rd-card-positive' : 'rd-card-negative'
-                } ${
+                className={`group relative rounded-xl border rd-card-ambient shadow-xs dark:shadow-none flex flex-col justify-between transition-all backdrop-blur-md ${
                   isSmall ? 'p-3 gap-2.5' : 'p-5 gap-4'
                 } ${
                   flashDir === 'up'
