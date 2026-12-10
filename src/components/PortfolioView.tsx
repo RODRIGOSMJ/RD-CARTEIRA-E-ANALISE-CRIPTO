@@ -7,6 +7,7 @@ import {
   EyeOff,
   History,
   Pencil,
+  PieChart,
   Plus,
   Trash2,
   Wallet,
@@ -46,14 +47,18 @@ interface PortfolioViewProps {
 }
 
 const ALLOCATION_COLORS = [
-  '#3B82F6',
-  '#10B981',
-  '#F59E0B',
+  '#4669FA',
+  '#16C784',
+  '#EEB477',
+  '#F97057',
+  '#00A6C0',
   '#8B5CF6',
+  '#2563EB',
   '#EC4899',
-  '#06B6D4',
-  '#EF4444',
   '#84CC16',
+  '#F59E0B',
+  '#14B8A6',
+  '#6366F1',
 ];
 
 export function PortfolioView({
@@ -80,6 +85,8 @@ export function PortfolioView({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [perfHoverIdx, setPerfHoverIdx] = useState<number | null>(null);
+  const [hoveredAllocCoinId, setHoveredAllocCoinId] = useState<string | null>(null);
+  const [selectedAllocCoinId, setSelectedAllocCoinId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(portfolio.name);
   const historySectionRef = useRef<HTMLDivElement | null>(null);
@@ -237,6 +244,37 @@ export function PortfolioView({
   const activeHoldings = portfolio.holdings.filter((h) => h.quantity > 0);
   const hasAnyHistory = portfolio.transactions.length > 0;
 
+  const allocationSlices = useMemo(() => {
+    const positive = activeHoldings.filter((h) => h.currentValueUsd > 0);
+    const totalUsd = positive.reduce((sum, h) => sum + h.currentValueUsd, 0);
+    const radius = 74;
+    const circumference = 2 * Math.PI * radius;
+    let cumulative = 0;
+
+    return [...positive]
+      .sort((a, b) => b.currentValueUsd - a.currentValueUsd)
+      .map((h, idx) => {
+        const fraction = totalUsd > 0 ? h.currentValueUsd / totalUsd : 0;
+        const pct = fraction * 100;
+        const dashLength = fraction * circumference;
+        const dashOffset = -cumulative;
+        cumulative += dashLength;
+        return {
+          ...h,
+          pct,
+          color: ALLOCATION_COLORS[idx % ALLOCATION_COLORS.length],
+          radius,
+          circumference,
+          dashLength,
+          dashOffset,
+        };
+      });
+  }, [activeHoldings]);
+
+  const focusedAllocCoinId = hoveredAllocCoinId ?? selectedAllocCoinId;
+  const focusedAllocSlice =
+    allocationSlices.find((s) => s.coinId === focusedAllocCoinId) ?? null;
+
   return (
     <div className="space-y-6">
       {/* Portfolio Header mirroring CoinMarketCap layout */}
@@ -390,12 +428,13 @@ export function PortfolioView({
                     <button
                       type="button"
                       onClick={() => setChartMode('allocation')}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                         chartMode === 'allocation'
                           ? 'bg-sky-600 text-white'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
+                      <PieChart className="w-3 h-3" />
                       Alocação
                     </button>
                   </div>
@@ -403,55 +442,168 @@ export function PortfolioView({
               </div>
 
               {chartMode === 'allocation' ? (
-                <div className="space-y-3 py-2">
-                  {activeHoldings.length === 0 ? (
+                <div className="min-h-[250px] flex items-center justify-center py-2">
+                  {allocationSlices.length === 0 ? (
                     <p className="text-xs text-slate-600 dark:text-slate-400 py-8 text-center">
                       Nenhum saldo positivo em carteira no momento.
                     </p>
                   ) : (
-                    activeHoldings.map((h, idx) => (
-                      <div key={h.coinId} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-sm shrink-0"
-                              style={{
-                                backgroundColor:
-                                  ALLOCATION_COLORS[idx % ALLOCATION_COLORS.length],
-                              }}
-                            />
-                            <CryptoLogo
-                              symbol={h.symbol}
-                              coinId={h.coinId}
-                              name={h.name}
-                              size="xs"
-                            />
-                            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                              {h.symbol}
-                            </span>
-                            <span className="text-slate-600 dark:text-slate-400">{h.name}</span>
-                          </div>
-                          <div className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
-                            {maskValue(
-                              formatPrice(h.currentValueUsd, currency, usdBrlRate)
-                            )}{' '}
-                            <span className="text-slate-500 dark:text-slate-400">
-                              ({h.allocationPct.toFixed(1)}%)
-                            </span>
-                          </div>
-                        </div>
-                        <div className="h-2 rounded-full bg-slate-200 dark:bg-[#0B0F17] overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${Math.max(2, h.allocationPct)}%`,
-                              backgroundColor:
-                                ALLOCATION_COLORS[idx % ALLOCATION_COLORS.length],
-                            }}
+                    <div className="w-full flex flex-col sm:flex-row items-center justify-around gap-6 px-1 sm:px-4">
+                      {/* Donut / Pizza Chart */}
+                      <div className="relative w-52 h-52 sm:w-56 sm:h-56 shrink-0 flex items-center justify-center">
+                        <svg
+                          viewBox="0 0 200 200"
+                          className="w-full h-full -rotate-90 select-none overflow-visible"
+                          role="img"
+                          aria-label="Gráfico de alocação da carteira em formato pizza"
+                        >
+                          <circle
+                            cx="100"
+                            cy="100"
+                            r="74"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="22"
+                            className="text-slate-100 dark:text-white/[0.05]"
                           />
+                          {allocationSlices.map((slice) => {
+                            const isFocused = focusedAllocCoinId === slice.coinId;
+                            const isDimmed =
+                              focusedAllocCoinId !== null &&
+                              focusedAllocCoinId !== slice.coinId;
+                            return (
+                              <circle
+                                key={slice.coinId}
+                                cx="100"
+                                cy="100"
+                                r={slice.radius}
+                                fill="none"
+                                stroke={slice.color}
+                                strokeWidth={isFocused ? 26 : 22}
+                                strokeDasharray={
+                                  allocationSlices.length === 1
+                                    ? `${slice.circumference} 0`
+                                    : `${slice.dashLength} ${slice.circumference}`
+                                }
+                                strokeDashoffset={slice.dashOffset}
+                                strokeLinecap="butt"
+                                className="cursor-pointer transition-all duration-200"
+                                style={{
+                                  opacity: isDimmed ? 0.35 : 1,
+                                }}
+                                onMouseEnter={() => setHoveredAllocCoinId(slice.coinId)}
+                                onMouseLeave={() => setHoveredAllocCoinId(null)}
+                                onClick={() =>
+                                  setSelectedAllocCoinId((prev) =>
+                                    prev === slice.coinId ? null : slice.coinId
+                                  )
+                                }
+                              >
+                                <title>
+                                  {slice.name} ({slice.symbol}): {slice.pct.toFixed(2)}%
+                                </title>
+                              </circle>
+                            );
+                          })}
+                        </svg>
+
+                        {/* Center Readout */}
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                          {focusedAllocSlice ? (
+                            <>
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: focusedAllocSlice.color }}
+                                />
+                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[100px]">
+                                  {focusedAllocSlice.symbol}
+                                </span>
+                              </div>
+                              <span className="mt-0.5 text-xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                                {focusedAllocSlice.pct.toFixed(2)}%
+                              </span>
+                              <span className="mt-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                                {maskValue(
+                                  formatCurrencyValue(
+                                    focusedAllocSlice.currentValueUsd,
+                                    currency,
+                                    usdBrlRate
+                                  )
+                                )}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Alocação
+                              </span>
+                              <span className="mt-0.5 text-base font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                                {maskValue(
+                                  formatCurrencyValue(
+                                    portfolio.totalValueUsd,
+                                    currency,
+                                    usdBrlRate
+                                  )
+                                )}
+                              </span>
+                              <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                {allocationSlices.length}{' '}
+                                {allocationSlices.length === 1 ? 'ativo' : 'ativos'}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
-                    ))
+
+                      {/* Right Legend matching CoinMarketCap style */}
+                      <div className="w-full sm:w-64 md:w-72 max-h-[225px] overflow-y-auto space-y-1 pr-1">
+                        {allocationSlices.map((slice) => {
+                          const isFocused = focusedAllocCoinId === slice.coinId;
+                          const isDimmed =
+                            focusedAllocCoinId !== null &&
+                            focusedAllocCoinId !== slice.coinId;
+                          return (
+                            <button
+                              key={slice.coinId}
+                              type="button"
+                              onMouseEnter={() => setHoveredAllocCoinId(slice.coinId)}
+                              onMouseLeave={() => setHoveredAllocCoinId(null)}
+                              onClick={() =>
+                                setSelectedAllocCoinId((prev) =>
+                                  prev === slice.coinId ? null : slice.coinId
+                                )
+                              }
+                              className={`w-full flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-left transition-all ${
+                                isFocused
+                                  ? 'bg-slate-100 dark:bg-white/[0.08]'
+                                  : 'hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                              }`}
+                              style={{ opacity: isDimmed ? 0.5 : 1 }}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: slice.color }}
+                                />
+                                <CryptoLogo
+                                  symbol={slice.symbol}
+                                  coinId={slice.coinId}
+                                  name={slice.name}
+                                  size="xs"
+                                />
+                                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {slice.name}
+                                </span>
+                              </div>
+                              <span className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                                {slice.pct.toFixed(2)}%
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
               ) : historyLoading ? (
