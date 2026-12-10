@@ -45,6 +45,9 @@ interface PortfolioViewProps {
   onSelectAssetForAI: (coinId: string) => void;
   onInspectAsset?: (asset: { coinId: string; symbol: string; name: string }) => void;
   onOpenCreateTrigger: (coinId: string) => void;
+  viewMode?: 'wallet' | 'history';
+  initialTxCoinFilter?: string;
+  onOpenHistoryPage?: (coinFilter?: string) => void;
 }
 
 const ALLOCATION_COLORS = [
@@ -77,12 +80,14 @@ export function PortfolioView({
   onSelectAssetForAI,
   onInspectAsset,
   onOpenCreateTrigger,
+  viewMode = 'wallet',
+  initialTxCoinFilter = 'ALL',
+  onOpenHistoryPage,
 }: PortfolioViewProps) {
   const [hideBalances, setHideBalances] = useState(false);
   const [chartRange, setChartRange] = useState<'24h' | '7d' | '30d' | '90d' | 'all'>('7d');
   const [chartMode, setChartMode] = useState<'history' | 'allocation'>('history');
-  const [subTab, setSubTab] = useState<'all' | 'assets' | 'transactions'>('all');
-  const [txCoinFilter, setTxCoinFilter] = useState<string>('ALL');
+  const [txCoinFilter, setTxCoinFilter] = useState<string>(initialTxCoinFilter || 'ALL');
   const [historyPoints, setHistoryPoints] = useState<PortfolioHistoryPoint[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -92,6 +97,10 @@ export function PortfolioView({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(portfolio.name);
   const historySectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setTxCoinFilter(initialTxCoinFilter || 'ALL');
+  }, [initialTxCoinFilter]);
 
   useEffect(() => {
     setNameDraft(portfolio.name);
@@ -344,7 +353,9 @@ export function PortfolioView({
 
   return (
     <div className="space-y-6">
-      {/* Portfolio Header mirroring Reference Layout */}
+      {viewMode === 'wallet' && (
+        <>
+          {/* Portfolio Header mirroring Reference Layout */}
       <section className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -1306,67 +1317,38 @@ export function PortfolioView({
             </div>
           </section>
 
-          {/* View Mode Selector: Tudo (Ativos + Histórico) | Apenas Ativos | Apenas Histórico */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 rounded-xl border rd-card-ambient p-1 shadow-xs dark:shadow-none">
-              <button
-                type="button"
-                onClick={() => setSubTab('all')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  subTab === 'all'
-                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Ativos + Histórico ({portfolio.transactions.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubTab('assets')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  subTab === 'assets'
-                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Só Ativos ({portfolio.holdings.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubTab('transactions')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  subTab === 'transactions'
-                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Só Histórico ({portfolio.transactions.length})
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onOpenAddTransaction()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-400 hover:via-cyan-400 hover:to-teal-400 text-white transition-all whitespace-nowrap shrink-0 shadow-md shadow-cyan-500/20"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Registrar compra / ativo
-            </button>
-          </div>
-
           {/* SECTION 1: ATIVOS NA CARTEIRA */}
-          {(subTab === 'all' || subTab === 'assets') && (
-            <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Seus Ativos na Carteira ({portfolio.holdings.length})
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Posição consolidada por criptomoeda. Use &quot;Editar&quot; para ajustar lançamentos ou veja o histórico detalhado logo abaixo.
-                  </p>
-                </div>
+          <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Seus Ativos na Carteira ({portfolio.holdings.length})
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Posição consolidada por criptomoeda. Clique em qualquer ativo para abrir o gráfico ao vivo, histórico e notícias do dia.
+                </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenHistoryPage && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHistoryPage('ALL')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+                  >
+                    <History className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
+                    Ver histórico ({portfolio.transactions.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenAddTransaction()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-400 hover:via-cyan-400 hover:to-teal-400 text-white transition-all whitespace-nowrap shadow-md shadow-cyan-500/20"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Registrar compra / ativo
+                </button>
+              </div>
+            </div>
 
               {/* Mobile stacked cards (< sm) */}
               <div className="sm:hidden divide-y divide-slate-200 dark:divide-white/[0.06]">
@@ -1484,14 +1466,11 @@ export function PortfolioView({
                             <button
                               type="button"
                               onClick={() => {
-                                setTxCoinFilter(h.coinId);
-                                if (subTab === 'assets') setSubTab('all');
-                                setTimeout(() => {
-                                  historySectionRef.current?.scrollIntoView({
-                                    behavior: 'smooth',
-                                    block: 'start',
-                                  });
-                                }, 50);
+                                if (onOpenHistoryPage) {
+                                  onOpenHistoryPage(h.coinId);
+                                } else {
+                                  setTxCoinFilter(h.coinId);
+                                }
                               }}
                               title={`Ver histórico de ${h.symbol} (${coinTxs.length})`}
                               className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300"
@@ -1708,14 +1687,11 @@ export function PortfolioView({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setTxCoinFilter(h.coinId);
-                                    if (subTab === 'assets') setSubTab('all');
-                                    setTimeout(() => {
-                                      historySectionRef.current?.scrollIntoView({
-                                        behavior: 'smooth',
-                                        block: 'start',
-                                      });
-                                    }, 50);
+                                    if (onOpenHistoryPage) {
+                                      onOpenHistoryPage(h.coinId);
+                                    } else {
+                                      setTxCoinFilter(h.coinId);
+                                    }
                                   }}
                                   title={`Filtrar histórico de ${h.symbol} (${coinTxs.length} lançamento(s))`}
                                   className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors"
@@ -1768,15 +1744,40 @@ export function PortfolioView({
                   </tbody>
                 </table>
               </div>
-            </section>
-          )}
+          </section>
+        </>
+      )}
+        </>
+      )}
 
-          {/* SECTION 2: HISTÓRICO DE CRIPTOS ENVIADAS / TRANSAÇÕES (COM EDIÇÃO COMPLETA) */}
-          {(subTab === 'all' || subTab === 'transactions') && (
-            <section
-              ref={historySectionRef}
-              className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden"
-            >
+      {/* STANDALONE HISTORY PAGE (activeTab === 'historico') */}
+      {viewMode === 'history' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                Histórico de Criptos na Carteira
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {portfolio.transactions.length} lançamento(s) registrado(s) em compras, vendas e ganhos
+              </p>
+            </div>
+            {hasAnyHistory && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border rd-card-ambient hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Exportar CSV
+              </button>
+            )}
+          </div>
+
+          <section
+            ref={historySectionRef}
+            className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden"
+          >
               <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -2132,8 +2133,7 @@ export function PortfolioView({
                 );
               })()}
             </section>
-          )}
-        </>
+        </div>
       )}
     </div>
   );

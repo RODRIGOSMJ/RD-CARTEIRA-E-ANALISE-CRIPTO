@@ -11,6 +11,7 @@ import {
   Coins,
   Copy,
   ExternalLink,
+  History,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -139,12 +140,20 @@ import {
 } from './utils/format.ts';
 import { playAlertChime, sendBrowserNotification } from './utils/notify.ts';
 
-type NavTab = 'painel' | 'monitor' | 'carteira' | 'ativos' | 'autoestudo' | 'alertas';
+type NavTab =
+  | 'painel'
+  | 'monitor'
+  | 'carteira'
+  | 'historico'
+  | 'ativos'
+  | 'autoestudo'
+  | 'alertas';
 
 const VALID_NAV_TABS: readonly NavTab[] = [
   'painel',
   'monitor',
   'carteira',
+  'historico',
   'ativos',
   'autoestudo',
   'alertas',
@@ -223,6 +232,7 @@ export default function App() {
   const [cloudNextStudyAt, setCloudNextStudyAt] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>(getInitialNavTab);
+  const [historyCoinFilter, setHistoryCoinFilter] = useState<string>('ALL');
   const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(null);
@@ -1947,12 +1957,12 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:pl-[86px] bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500 relative">
+    <div className="min-h-screen flex flex-col md:pl-[68px] bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500 relative">
       {/* Optional custom user background wallpaper behind frosted UI */}
       {customBgUrl && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 md:left-[86px] pointer-events-none z-0 overflow-hidden"
+          className="fixed inset-0 md:left-[68px] pointer-events-none z-0 overflow-hidden"
         >
           <div
             className="absolute inset-0 bg-cover bg-center scale-[1.01]"
@@ -2185,6 +2195,8 @@ export default function App() {
                     ? 'Monitor'
                     : activeTab === 'carteira'
                     ? 'Carteira'
+                    : activeTab === 'historico'
+                    ? 'Histórico'
                     : activeTab === 'ativos'
                     ? 'Ativos'
                     : activeTab === 'autoestudo'
@@ -2239,13 +2251,21 @@ export default function App() {
                       {
                         id: 'carteira',
                         label: 'Carteira',
-                        desc: 'Patrimônio, ativos e histórico editável',
+                        desc: 'Patrimônio, alocação e ativos',
                         icon: Wallet,
                         badge:
+                          (state?.portfolio.holdings.length ?? 0) > 0
+                            ? `${state?.portfolio.holdings.length} ativos`
+                            : null,
+                      },
+                      {
+                        id: 'historico',
+                        label: 'Histórico',
+                        desc: 'Compras, vendas e ganhos da carteira',
+                        icon: History,
+                        badge:
                           (state?.portfolio.transactions.length ?? 0) > 0
-                            ? `${state?.portfolio.holdings.length ?? 0} ativos · ${
-                                state?.portfolio.transactions.length ?? 0
-                              } hist.`
+                            ? String(state?.portfolio.transactions.length)
                             : null,
                       },
                       {
@@ -3181,9 +3201,39 @@ export default function App() {
               />
             )}
 
-            {/* VIEW: CARTEIRA (Mirror CoinMarketCap Portfolio) */}
+            {/* VIEW: CARTEIRA (Patrimônio, Alocação & Ativos) */}
             {activeTab === 'carteira' && (
               <PortfolioView
+                viewMode="wallet"
+                portfolio={state.portfolio}
+                snapshots={state.snapshots}
+                analyses={protectedAnalyses}
+                currency={state.settings.currency}
+                usdBrlRate={state.usdBrlRate}
+                onOpenAddTransaction={(coinId) => openTransactionModal(coinId)}
+                onEditTransaction={(tx) => openEditTransactionModal(tx)}
+                onDeleteTransaction={handleDeleteTransaction}
+                onDeleteCoinHistory={handleDeletePortfolioCoin}
+                onClearTransactions={handleClearPortfolioTransactions}
+                onRenamePortfolio={handleRenamePortfolio}
+                onSelectAssetForAI={(coinId) => {
+                  setSelectedCoinId(coinId);
+                  setActiveTab('painel');
+                }}
+                onInspectAsset={(asset) => setInspectedAsset(asset)}
+                onOpenCreateTrigger={(coinId) => openTriggerModal(coinId)}
+                onOpenHistoryPage={(coinFilter) => {
+                  setHistoryCoinFilter(coinFilter || 'ALL');
+                  setActiveTab('historico');
+                }}
+              />
+            )}
+
+            {/* VIEW: HISTÓRICO DE CRIPTOS NA CARTEIRA (Página Dedicada) */}
+            {activeTab === 'historico' && (
+              <PortfolioView
+                viewMode="history"
+                initialTxCoinFilter={historyCoinFilter}
                 portfolio={state.portfolio}
                 snapshots={state.snapshots}
                 analyses={protectedAnalyses}

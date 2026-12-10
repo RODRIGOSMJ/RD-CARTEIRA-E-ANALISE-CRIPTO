@@ -5,6 +5,7 @@ import {
   Camera,
   CloudCheck,
   Coins,
+  History,
   ImagePlus,
   LayoutDashboard,
   LogIn,
@@ -23,6 +24,7 @@ export type SidebarNavTab =
   | 'painel'
   | 'monitor'
   | 'carteira'
+  | 'historico'
   | 'ativos'
   | 'autoestudo'
   | 'alertas';
@@ -111,11 +113,12 @@ export function LeftSidebar({
     icon: typeof LayoutDashboard;
     badge?: number;
   }> = [
-    { id: 'painel', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'painel', label: 'Painel', icon: LayoutDashboard },
     { id: 'monitor', label: 'Monitor', icon: Activity },
     { id: 'carteira', label: 'Carteira', icon: Wallet },
+    { id: 'historico', label: 'Histórico', icon: History },
     { id: 'ativos', label: 'Ativos', icon: Coins },
-    { id: 'autoestudo', label: 'Estudos IA', icon: BrainCircuit },
+    { id: 'autoestudo', label: 'Estudos', icon: BrainCircuit },
     {
       id: 'alertas',
       label: 'Alertas',
@@ -150,21 +153,21 @@ export function LeftSidebar({
     <>
       <aside
         aria-label="Navegação lateral principal"
-        className="hidden md:flex fixed top-0 left-0 bottom-0 w-[86px] z-40 flex-col justify-between border-r border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#090D16]/85 backdrop-blur-xl select-none"
+        className="hidden md:flex fixed top-0 left-0 bottom-0 w-[68px] z-40 flex-col justify-between border-r border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#090D16]/85 backdrop-blur-xl select-none"
       >
         {/* Top Brand Icon + Vertical Navigation */}
-        <div className="flex flex-col items-center pt-4 gap-5">
+        <div className="flex flex-col items-center pt-3 gap-3.5">
           <button
             type="button"
             onClick={() => onSelectTab('painel')}
-            title="RD Crypto — Dashboard"
-            aria-label="RD Crypto — Dashboard"
-            className="w-11 h-11 rounded-xl border border-sky-400/25 dark:border-sky-400/20 bg-gradient-to-br from-sky-500/20 via-cyan-500/15 to-teal-500/20 dark:from-sky-500/20 dark:via-cyan-500/10 dark:to-slate-900/90 flex items-center justify-center shadow-[0_0_20px_-6px_rgba(56,189,248,0.55)] hover:scale-105 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            title="RD Crypto — Painel"
+            aria-label="RD Crypto — Painel"
+            className="w-9 h-9 rounded-xl border border-sky-400/25 dark:border-sky-400/20 bg-gradient-to-br from-sky-500/20 via-cyan-500/15 to-teal-500/20 dark:from-sky-500/20 dark:via-cyan-500/10 dark:to-slate-900/90 flex items-center justify-center shadow-[0_0_20px_-6px_rgba(56,189,248,0.55)] hover:scale-105 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
           >
-            <Sparkles className="w-5 h-5 text-sky-600 dark:text-cyan-300" />
+            <Sparkles className="w-4 h-4 text-sky-600 dark:text-cyan-300" />
           </button>
 
-          <nav className="w-full flex flex-col items-stretch gap-1">
+          <nav className="w-full flex flex-col items-stretch gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -174,7 +177,7 @@ export function LeftSidebar({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`group relative w-full py-3 px-1 flex flex-col items-center justify-center gap-1.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 ${
+                  className={`group relative w-full py-2 px-0.5 flex flex-col items-center justify-center gap-1 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 ${
                     isActive
                       ? 'bg-gradient-to-r from-sky-500/18 via-cyan-500/10 to-transparent text-sky-700 dark:text-white'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
@@ -188,20 +191,20 @@ export function LeftSidebar({
                   )}
                   <div className="relative">
                     <Icon
-                      className={`w-[18px] h-[18px] transition-colors ${
+                      className={`w-[16px] h-[16px] transition-colors ${
                         isActive
                           ? 'text-sky-600 dark:text-cyan-300'
                           : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
                       }`}
                     />
                     {item.badge !== undefined && (
-                      <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-sky-600 dark:bg-cyan-500 text-[9px] font-mono font-bold text-white flex items-center justify-center leading-none">
+                      <span className="absolute -top-1.5 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-sky-600 dark:bg-cyan-500 text-[9px] font-mono font-bold text-white flex items-center justify-center leading-none">
                         {item.badge > 9 ? '9+' : item.badge}
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-[10px] leading-tight text-center truncate max-w-[76px] ${
+                    className={`text-[9.5px] leading-tight text-center truncate max-w-[60px] ${
                       isActive ? 'font-semibold' : 'font-medium'
                     }`}
                   >
@@ -214,28 +217,28 @@ export function LeftSidebar({
         </div>
 
         {/* Bottom: Configurações + User Photo Profile & Wallpaper Customization */}
-        <div className="flex flex-col items-center pb-4 gap-3 pt-3 border-t border-slate-200/70 dark:border-white/[0.06]">
+        <div className="flex flex-col items-center pb-3 gap-2.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.06]">
           <button
             type="button"
             onClick={() => onSelectTab('alertas')}
             title="Configurações & Robô 24/7"
-            className={`w-full py-2 px-1 flex flex-col items-center justify-center gap-1 transition-colors ${
+            className={`w-full py-1.5 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
               activeTab === 'alertas'
                 ? 'text-sky-700 dark:text-cyan-300'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
           >
-            <Settings className="w-[18px] h-[18px]" />
-            <span className="text-[10px] font-medium leading-tight">Config.</span>
+            <Settings className="w-4 h-4" />
+            <span className="text-[9.5px] font-medium leading-tight">Config.</span>
           </button>
 
           <button
             type="button"
             onClick={() => setProfileModalOpen(true)}
             title="Perfil, foto e imagem de fundo"
-            className="w-full px-1 py-1.5 flex flex-col items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-lg"
+            className="w-full px-0.5 py-1 flex flex-col items-center justify-center gap-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-lg"
           >
-            <div className="relative w-10 h-10 rounded-full overflow-hidden border border-slate-300 dark:border-white/15 bg-slate-100 dark:bg-[#131B2B] flex items-center justify-center shadow-sm group-hover:border-sky-400 transition-colors">
+            <div className="relative w-8 h-8 rounded-full overflow-hidden border border-slate-300 dark:border-white/15 bg-slate-100 dark:bg-[#131B2B] flex items-center justify-center shadow-sm group-hover:border-sky-400 transition-colors">
               {effectiveAvatar ? (
                 <img
                   src={effectiveAvatar}
@@ -244,16 +247,16 @@ export function LeftSidebar({
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <UserIcon className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               )}
               {cloudUser && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#090D16]"
+                  className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#090D16]"
                 />
               )}
             </div>
-            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 group-hover:text-slate-950 dark:group-hover:text-white truncate max-w-[74px]">
+            <span className="text-[10px] font-medium text-slate-700 dark:text-slate-300 group-hover:text-slate-950 dark:group-hover:text-white truncate max-w-[60px]">
               {firstName}
             </span>
           </button>
