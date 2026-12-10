@@ -276,7 +276,18 @@ async function startServer() {
       const { coinId } = req.params;
       const rangeParam = String(req.query.range ?? '7d');
       const symbolParam = String(req.query.symbol ?? '').trim();
-      const validRanges: AssetChartRange[] = ['live', '24h', '7d', '30d', '90d', '1y', 'all'];
+      const validRanges: AssetChartRange[] = [
+        'live',
+        '15m',
+        '1h',
+        '4h',
+        '24h',
+        '7d',
+        '30d',
+        '90d',
+        '1y',
+        'all',
+      ];
       const range: AssetChartRange = (validRanges as string[]).includes(rangeParam)
         ? (rangeParam as AssetChartRange)
         : '7d';
@@ -348,7 +359,8 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       res.json({ report });
     } catch (err: any) {
-      const status = err?.status === 403 || err?.status === 400 ? err.status : 500;
+      const status =
+        err?.status === 429 || err?.status === 403 || err?.status === 400 ? err.status : 500;
       res.status(status).json({
         error:
           err?.message ||

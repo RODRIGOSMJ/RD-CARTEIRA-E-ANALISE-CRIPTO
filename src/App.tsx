@@ -2823,6 +2823,13 @@ export default function App() {
                       onRemoveAsset={handleRemoveAsset}
                       onAddTransaction={(coinId) => openTransactionModal(coinId)}
                       onCreateTrigger={(coinId) => openTriggerModal(coinId)}
+                      onOpenLiveChart={() =>
+                        setInspectedAsset({
+                          coinId: selectedAsset.id,
+                          symbol: selectedAsset.symbol,
+                          name: selectedAsset.name,
+                        })
+                      }
                     />
                   )}
                 </div>
@@ -3090,7 +3097,17 @@ export default function App() {
                           const snap = state.snapshots[asset.id];
                           const analysis = protectedAnalyses[asset.id];
                           return (
-                            <div key={asset.id} className="p-4 space-y-3 text-xs">
+                            <div
+                              key={asset.id}
+                              onClick={() =>
+                                setInspectedAsset({
+                                  coinId: asset.id,
+                                  symbol: asset.symbol,
+                                  name: asset.name,
+                                })
+                              }
+                              className="p-4 space-y-3 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.02]"
+                            >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <CryptoLogo
@@ -3170,7 +3187,8 @@ export default function App() {
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setSelectedCoinId(asset.id);
                                       setActiveTab('painel');
                                     }}
@@ -3181,14 +3199,20 @@ export default function App() {
                                   <button
                                     type="button"
                                     disabled={state.isStudying}
-                                    onClick={() => handleRunStudy(asset.id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRunStudy(asset.id);
+                                    }}
                                     className="px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-600/20 border border-sky-300 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 font-medium disabled:opacity-50"
                                   >
                                     Estudar
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void handleRemoveAsset(asset.id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleRemoveAsset(asset.id);
+                                    }}
                                     title={`Excluir ${asset.symbol}`}
                                     aria-label={`Excluir ${asset.symbol}`}
                                     className="p-1.5 rounded border border-slate-300 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400"
@@ -3221,7 +3245,17 @@ export default function App() {
                             const snap = state.snapshots[asset.id];
                             const analysis = protectedAnalyses[asset.id];
                             return (
-                              <tr key={asset.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
+                              <tr
+                                key={asset.id}
+                                onClick={() =>
+                                  setInspectedAsset({
+                                    coinId: asset.id,
+                                    symbol: asset.symbol,
+                                    name: asset.name,
+                                  })
+                                }
+                                className="cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.02]"
+                              >
                                 <td className="py-3.5 px-4 lg:px-5">
                                   <div className="flex items-center gap-3">
                                     <CryptoLogo
@@ -3289,7 +3323,8 @@ export default function App() {
                                   <div className="inline-flex items-center gap-2">
                                     <button
                                       type="button"
-                                      onClick={() => {
+                                      onClick={(e) => {
+                                        e.stopPropagation();
                                         setSelectedCoinId(asset.id);
                                         setActiveTab('painel');
                                       }}
@@ -3300,14 +3335,20 @@ export default function App() {
                                     <button
                                       type="button"
                                       disabled={state.isStudying}
-                                      onClick={() => handleRunStudy(asset.id)}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleRunStudy(asset.id);
+                                      }}
                                       className="px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-600/20 border border-sky-300 dark:border-sky-500/30 hover:bg-sky-100 dark:hover:bg-sky-600/30 text-sky-700 dark:text-sky-300 font-medium transition-colors disabled:opacity-50"
                                     >
                                       Estudar
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => void handleRemoveAsset(asset.id)}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleRemoveAsset(asset.id);
+                                      }}
                                       title={`Excluir ${asset.symbol}`}
                                       aria-label={`Excluir ${asset.symbol}`}
                                       className="p-1.5 rounded border border-slate-300 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/30 transition-colors"

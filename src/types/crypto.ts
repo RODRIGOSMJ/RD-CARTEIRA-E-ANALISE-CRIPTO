@@ -172,6 +172,11 @@ export interface AppSettings {
 export interface ChartPoint {
   timestamp: number;
   price: number;
+  open?: number;
+  high?: number;
+  low?: number;
+  close?: number;
+  volume?: number;
   ema9: number | null;
   ema21: number | null;
   bollingerUpper: number | null;
@@ -257,7 +262,7 @@ export interface AppStatePayload {
   };
 }
 
-export type AssetChartRange = 'live' | '24h' | '7d' | '30d' | '90d' | '1y' | 'all';
+export type AssetChartRange = 'live' | '15m' | '1h' | '4h' | '24h' | '7d' | '30d' | '90d' | '1y' | 'all';
 
 export interface AssetMilestone {
   period: string;
@@ -284,6 +289,10 @@ export interface AssetIntelligenceReport {
   symbol: string;
   name: string;
   generatedAt: string;
+  aiGenerated?: boolean;
+  aiModelUsed?: string;
+  aiError?: string;
+  aiErrorCode?: number;
   originYear: string;
   foundersOrOrigin: string;
   consensusAndNetwork: string;

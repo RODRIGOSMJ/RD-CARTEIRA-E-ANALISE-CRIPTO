@@ -1,4 +1,4 @@
-import { BellRing, BrainCircuit, Plus, RefreshCw, ShieldAlert, Trash2, Wallet } from 'lucide-react';
+import { BellRing, BrainCircuit, CandlestickChart, Plus, RefreshCw, ShieldAlert, Trash2, Wallet } from 'lucide-react';
 import type {
   AIAnalysisResult,
   MarketSnapshot,
@@ -29,6 +29,7 @@ interface AssetDetailPanelProps {
   onRemoveAsset: (coinId: string) => void;
   onAddTransaction: (coinId: string) => void;
   onCreateTrigger: (coinId: string) => void;
+  onOpenLiveChart?: () => void;
 }
 
 export function AssetDetailPanel({
@@ -44,6 +45,7 @@ export function AssetDetailPanel({
   onRemoveAsset,
   onAddTransaction,
   onCreateTrigger,
+  onOpenLiveChart,
 }: AssetDetailPanelProps) {
   const ind = snapshot?.indicators;
 
@@ -118,6 +120,18 @@ export function AssetDetailPanel({
                 {formatPercent(snapshot.change7dPct)} (7d)
               </div>
             </div>
+          )}
+
+          {onOpenLiveChart && (
+            <button
+              type="button"
+              onClick={onOpenLiveChart}
+              title={`Abrir gráfico de velas ao vivo e notícias de ${asset.symbol}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-sky-400/50 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 transition-colors whitespace-nowrap shrink-0"
+            >
+              <CandlestickChart className="w-3.5 h-3.5" />
+              Velas ao vivo
+            </button>
           )}
 
           <button

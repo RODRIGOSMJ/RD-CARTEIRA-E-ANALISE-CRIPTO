@@ -191,6 +191,9 @@ function saveLocalStore(store: LocalStore): void {
 
 interface CachedSeries {
   timestamps: number[];
+  opens?: number[];
+  highs?: number[];
+  lows?: number[];
   closes: number[];
   volumes: number[];
   fetchedAt: number;
@@ -349,14 +352,20 @@ async function fetchLocalKlines(
     if (!Array.isArray(rows) || rows.length < 10) return null;
 
     const timestamps: number[] = [];
+    const opens: number[] = [];
+    const highs: number[] = [];
+    const lows: number[] = [];
     const closes: number[] = [];
     const volumes: number[] = [];
     for (const row of rows) {
       timestamps.push(Number(row[0]));
+      opens.push(Number(row[1]));
+      highs.push(Number(row[2]));
+      lows.push(Number(row[3]));
       closes.push(Number(row[4]));
       volumes.push(Number(row[5]));
     }
-    return { timestamps, closes, volumes, fetchedAt: Date.now() };
+    return { timestamps, opens, highs, lows, closes, volumes, fetchedAt: Date.now() };
   } catch {
     return null;
   }
@@ -368,7 +377,14 @@ async function fetchLocalSeriesForAsset(
 ): Promise<CachedSeries | null> {
   const key = `${asset.id}:${range}`;
   const cached = localSeriesCache.get(key);
-  const ttl = range === 'live' ? 12_000 : range === '24h' ? 30_000 : 60_000;
+  const ttl =
+    range === 'live'
+      ? 5_000
+      : range === '15m' || range === '1h'
+      ? 15_000
+      : range === '24h' || range === '4h'
+      ? 30_000
+      : 60_000;
   if (cached && Date.now() - cached.fetchedAt < ttl) {
     return cached;
   }
@@ -376,6 +392,9 @@ async function fetchLocalSeriesForAsset(
   const pair = asset.binanceSymbol || `${asset.symbol.toUpperCase()}USDT`;
   let series: CachedSeries | null = null;
   if (range === 'live') series = await fetchLocalKlines(pair, '1m', 120);
+  else if (range === '15m') series = await fetchLocalKlines(pair, '15m', 140);
+  else if (range === '1h') series = await fetchLocalKlines(pair, '1h', 140);
+  else if (range === '4h') series = await fetchLocalKlines(pair, '4h', 140);
   else if (range === '24h') series = await fetchLocalKlines(pair, '15m', 96);
   else if (range === '7d') series = await fetchLocalKlines(pair, '1h', 168);
   else if (range === '30d') series = await fetchLocalKlines(pair, '4h', 180);
@@ -391,12 +410,24 @@ async function fetchLocalSeriesForAsset(
       );
       if (res.ok) {
         const json = (await res.json()) as {
-          Data?: { Data?: Array<{ time: number; close: number; volumeto: number }> };
+          Data?: {
+            Data?: Array<{
+              time: number;
+              open?: number;
+              high?: number;
+              low?: number;
+              close: number;
+              volumeto: number;
+            }>;
+          };
         };
         const rows = (json?.Data?.Data ?? []).filter((r) => Number.isFinite(r.close) && r.close > 0);
         if (rows.length >= 10) {
           series = {
             timestamps: rows.map((r) => r.time * 1000),
+            opens: rows.map((r) => (Number.isFinite(r.open) && Number(r.open) > 0 ? Number(r.open) : r.close)),
+            highs: rows.map((r) => (Number.isFinite(r.high) && Number(r.high) > 0 ? Number(r.high) : r.close)),
+            lows: rows.map((r) => (Number.isFinite(r.low) && Number(r.low) > 0 ? Number(r.low) : r.close)),
             closes: rows.map((r) => r.close),
             volumes: rows.map((r) => r.volumeto ?? 0),
             fetchedAt: Date.now(),
@@ -414,11 +445,11 @@ async function fetchLocalSeriesForAsset(
   if (!series) {
     try {
       const days =
-        range === 'live' || range === '24h'
+        range === 'live' || range === '15m' || range === '24h'
           ? 1
-          : range === '7d'
+          : range === '1h' || range === '7d'
           ? 7
-          : range === '30d'
+          : range === '4h' || range === '30d'
           ? 30
           : range === '90d'
           ? 90
@@ -453,17 +484,39 @@ async function fetchLocalSeriesForAsset(
   if (series) {
     if (series.closes.length > 380) {
       const maxPoints = 380;
-      const step = (series.closes.length - 1) / (maxPoints - 1);
+      const bucketSize = series.closes.length / maxPoints;
       const timestamps: number[] = [];
+      const opens: number[] = [];
+      const highs: number[] = [];
+      const lows: number[] = [];
       const closes: number[] = [];
       const volumes: number[] = [];
       for (let i = 0; i < maxPoints; i++) {
-        const idx = i === maxPoints - 1 ? series.closes.length - 1 : Math.round(i * step);
-        timestamps.push(series.timestamps[idx]);
-        closes.push(series.closes[idx]);
-        volumes.push(series.volumes[idx] ?? 0);
+        const startIdx = Math.floor(i * bucketSize);
+        const endIdx = Math.min(
+          series.closes.length - 1,
+          Math.max(startIdx, Math.floor((i + 1) * bucketSize) - 1)
+        );
+        const firstOpen = series.opens?.[startIdx] ?? series.closes[startIdx];
+        const lastClose = series.closes[endIdx];
+        let hi = series.highs?.[startIdx] ?? series.closes[startIdx];
+        let lo = series.lows?.[startIdx] ?? series.closes[startIdx];
+        let vol = 0;
+        for (let j = startIdx; j <= endIdx; j++) {
+          const ch = series.highs?.[j] ?? series.closes[j];
+          const cl = series.lows?.[j] ?? series.closes[j];
+          if (ch > hi) hi = ch;
+          if (cl < lo) lo = cl;
+          vol += series.volumes[j] ?? 0;
+        }
+        timestamps.push(series.timestamps[endIdx]);
+        opens.push(firstOpen);
+        highs.push(Math.max(hi, firstOpen, lastClose));
+        lows.push(Math.min(lo, firstOpen, lastClose));
+        closes.push(lastClose);
+        volumes.push(vol);
       }
-      series = { timestamps, closes, volumes, fetchedAt: series.fetchedAt };
+      series = { timestamps, opens, highs, lows, closes, volumes, fetchedAt: series.fetchedAt };
     }
     localSeriesCache.set(key, series);
     return series;
@@ -1992,15 +2045,26 @@ export async function apiGetAssetChart(
       const bb = calculateBollingerArray(series.closes, 20, 2);
       const rsi = calculateRSIArray(series.closes, 14);
       return {
-        points: series.closes.map((price, idx) => ({
-          timestamp: series.timestamps[idx],
-          price,
-          ema9: ema9[idx],
-          ema21: ema21[idx],
-          bollingerUpper: bb.upper[idx],
-          bollingerLower: bb.lower[idx],
-          rsi: rsi[idx],
-        })),
+        points: series.closes.map((price, idx) => {
+          const prevPrice = idx > 0 ? series.closes[idx - 1] : price;
+          const open = series.opens?.[idx] ?? prevPrice;
+          const high = series.highs?.[idx] ?? Math.max(open, price);
+          const low = series.lows?.[idx] ?? Math.min(open, price);
+          return {
+            timestamp: series.timestamps[idx],
+            price,
+            open,
+            high,
+            low,
+            close: price,
+            volume: series.volumes[idx] ?? 0,
+            ema9: ema9[idx],
+            ema21: ema21[idx],
+            bollingerUpper: bb.upper[idx],
+            bollingerLower: bb.lower[idx],
+            rsi: rsi[idx],
+          };
+        }),
       };
     }
   );

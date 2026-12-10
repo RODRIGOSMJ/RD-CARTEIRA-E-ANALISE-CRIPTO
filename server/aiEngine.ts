@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   AIAnalysisResult,
@@ -19,7 +21,7 @@ import {
   getStore,
   saveStore,
 } from './store.ts';
-import { getUsdBrlRate } from './marketData.ts';
+import { fetchCoinFactualProfileAndNews, getUsdBrlRate } from './marketData.ts';
 import {
   formatAiAlertsWhatsAppText,
   isWhatsAppConfigured,
@@ -47,16 +49,71 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+function extractGeminiErrorInfo(err: any): { code: number; friendlyMessage: string } {
+  let code = Number(err?.status ?? err?.code ?? 0);
+  const rawMessage = String(err?.message ?? err ?? '');
+  let parsedStatus = '';
+  let parsedMessage = rawMessage;
+
+  if (rawMessage.trim().startsWith('{')) {
+    try {
+      const json = JSON.parse(rawMessage);
+      const inner = json?.error ?? json;
+      if (!code && inner?.code) code = Number(inner.code);
+      if (inner?.status) parsedStatus = String(inner.status);
+      if (inner?.message) parsedMessage = String(inner.message);
+    } catch {
+      // ignore json parse error
+    }
+  }
+
+  const combined = `${parsedStatus} ${parsedMessage}`.toUpperCase();
+  if (code === 429 || combined.includes('RESOURCE_EXHAUSTED') || combined.includes('QUOTA')) {
+    return {
+      code: 429,
+      friendlyMessage:
+        'A cota da API Gemini foi atingida no momento (erro 429). Aguarde alguns instantes, reduza a frequência do estudo automático ou selecione uma chave com faturamento ativo em Configurações > Segredos (Settings > Secrets) para ampliar seu limite.',
+    };
+  }
+  if (
+    code === 403 ||
+    code === 401 ||
+    code === 400 ||
+    combined.includes('PERMISSION_DENIED') ||
+    combined.includes('API_KEY_INVALID')
+  ) {
+    return {
+      code: code || 403,
+      friendlyMessage:
+        'Chave da API Gemini inválida ou sem permissão para este modelo. Verifique a chave configurada em Configurações > Segredos (Settings > Secrets).',
+    };
+  }
+  if (code === 404 || combined.includes('NOT_FOUND')) {
+    return {
+      code: 404,
+      friendlyMessage: 'Modelo de IA temporariamente indisponível nesta região.',
+    };
+  }
+
+  return {
+    code: code || 500,
+    friendlyMessage:
+      parsedMessage && !parsedMessage.trim().startsWith('{')
+        ? parsedMessage.slice(0, 260)
+        : 'Falha temporária de comunicação com o serviço de inteligência artificial.',
+  };
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await fn();
     } catch (err: any) {
       lastError = err;
-      const status = err?.status ?? err?.code;
-      // Do not retry auth or invalid model errors
-      if (status === 400 || status === 401 || status === 403 || status === 404) {
+      const { code } = extractGeminiErrorInfo(err);
+      // Do not retry auth, invalid model, or quota/rate-limit errors on the same model
+      if (code === 400 || code === 401 || code === 403 || code === 404 || code === 429) {
         throw err;
       }
       if (attempt < maxRetries) {
@@ -279,102 +336,134 @@ Dados de mercado e posição na carteira:
 ${JSON.stringify(contextPayload, null, 2)}
 `;
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'Você é o motor analítico autônomo do RD Crypto. Responda exclusivamente em JSON válido seguindo o schema, em Português (PT-BR). Nunca invente preços fora da escala do ativo analisado.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-          responseMimeType: 'application/json',
-          responseSchema: {
+    const buildStudySchema = () => ({
+      type: Type.OBJECT,
+      properties: {
+        marketSummary: {
+          type: Type.STRING,
+          description: 'Resumo macro curto do mercado cripto e da carteira neste ciclo em PT-BR (máx 2 frases).',
+        },
+        assets: {
+          type: Type.ARRAY,
+          items: {
             type: Type.OBJECT,
             properties: {
-              marketSummary: {
+              coinId: { type: Type.STRING },
+              symbol: { type: Type.STRING },
+              action: {
                 type: Type.STRING,
-                description: 'Resumo macro curto do mercado cripto e da carteira neste ciclo em PT-BR (máx 2 frases).',
+                description: 'Exatamente COMPRAR, VENDER ou ESPERAR',
               },
-              assets: {
+              confidence: {
+                type: Type.INTEGER,
+                description: 'Confiança de 0 a 100',
+              },
+              horizon: {
+                type: Type.STRING,
+                description: 'curto_prazo, medio_prazo ou swing',
+              },
+              entryZoneLowUsd: { type: Type.NUMBER },
+              entryZoneHighUsd: { type: Type.NUMBER },
+              targetPriceUsd: { type: Type.NUMBER },
+              stopLossUsd: { type: Type.NUMBER },
+              riskLevel: {
+                type: Type.STRING,
+                description: 'baixo, moderado ou elevado',
+              },
+              headline: {
+                type: Type.STRING,
+                description: 'Título curto da recomendação (até 75 caracteres)',
+              },
+              thesis: {
+                type: Type.STRING,
+                description: 'Explicação clara da tese técnica e recomendação em 2-3 frases.',
+              },
+              portfolioAdvice: {
+                type: Type.STRING,
+                description: 'Recomendação específica considerando a posição atual do usuário na carteira (preço médio, lucro/prejuízo e momento de vender ou segurar).',
+              },
+              technicalFactors: {
                 type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    coinId: { type: Type.STRING },
-                    symbol: { type: Type.STRING },
-                    action: {
-                      type: Type.STRING,
-                      description: 'Exatamente COMPRAR, VENDER ou ESPERAR',
-                    },
-                    confidence: {
-                      type: Type.INTEGER,
-                      description: 'Confiança de 0 a 100',
-                    },
-                    horizon: {
-                      type: Type.STRING,
-                      description: 'curto_prazo, medio_prazo ou swing',
-                    },
-                    entryZoneLowUsd: { type: Type.NUMBER },
-                    entryZoneHighUsd: { type: Type.NUMBER },
-                    targetPriceUsd: { type: Type.NUMBER },
-                    stopLossUsd: { type: Type.NUMBER },
-                    riskLevel: {
-                      type: Type.STRING,
-                      description: 'baixo, moderado ou elevado',
-                    },
-                    headline: {
-                      type: Type.STRING,
-                      description: 'Título curto da recomendação (até 75 caracteres)',
-                    },
-                    thesis: {
-                      type: Type.STRING,
-                      description: 'Explicação clara da tese técnica e recomendação em 2-3 frases.',
-                    },
-                    portfolioAdvice: {
-                      type: Type.STRING,
-                      description: 'Recomendação específica considerando a posição atual do usuário na carteira (preço médio, lucro/prejuízo e momento de vender ou segurar).',
-                    },
-                    technicalFactors: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                      description: '3 pontos objetivos dos indicadores que embasam a decisão.',
-                    },
-                    riskFactors: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                      description: '2 riscos ou condições que invalidam o cenário.',
-                    },
-                    selfLearningNote: {
-                      type: Type.STRING,
-                      description: 'Reflexão de autoaprendizado comparando o sinal anterior.',
-                    },
-                  },
-                  required: [
-                    'coinId',
-                    'symbol',
-                    'action',
-                    'confidence',
-                    'horizon',
-                    'entryZoneLowUsd',
-                    'entryZoneHighUsd',
-                    'targetPriceUsd',
-                    'stopLossUsd',
-                    'riskLevel',
-                    'headline',
-                    'thesis',
-                    'portfolioAdvice',
-                    'technicalFactors',
-                    'riskFactors',
-                    'selfLearningNote',
-                  ],
-                },
+                items: { type: Type.STRING },
+                description: '3 pontos objetivos dos indicadores que embasam a decisão.',
+              },
+              riskFactors: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '2 riscos ou condições que invalidam o cenário.',
+              },
+              selfLearningNote: {
+                type: Type.STRING,
+                description: 'Reflexão de autoaprendizado comparando o sinal anterior.',
               },
             },
-            required: ['marketSummary', 'assets'],
+            required: [
+              'coinId',
+              'symbol',
+              'action',
+              'confidence',
+              'horizon',
+              'entryZoneLowUsd',
+              'entryZoneHighUsd',
+              'targetPriceUsd',
+              'stopLossUsd',
+              'riskLevel',
+              'headline',
+              'thesis',
+              'portfolioAdvice',
+              'technicalFactors',
+              'riskFactors',
+              'selfLearningNote',
+            ],
           },
         },
-      })
-    );
+      },
+      required: ['marketSummary', 'assets'],
+    });
+
+    let response;
+    try {
+      response = await withRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'Você é o motor analítico autônomo do RD Crypto. Responda exclusivamente em JSON válido seguindo o schema, em Português (PT-BR). Nunca invente preços fora da escala do ativo analisado.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+            responseMimeType: 'application/json',
+            responseSchema: buildStudySchema(),
+          },
+        })
+      );
+    } catch (primaryErr: any) {
+      const info = extractGeminiErrorInfo(primaryErr);
+      if (info.code === 429) {
+        try {
+          response = await withRetry(() =>
+            ai.models.generateContent({
+              model: 'gemini-3.5-flash-lite',
+              contents: prompt,
+              config: {
+                systemInstruction:
+                  'Você é o motor analítico autônomo do RD Crypto. Responda exclusivamente em JSON válido seguindo o schema, em Português (PT-BR). Nunca invente preços fora da escala do ativo analisado.',
+                responseMimeType: 'application/json',
+                responseSchema: buildStudySchema(),
+              },
+            })
+          );
+        } catch (fallbackErr: any) {
+          const fallbackInfo = extractGeminiErrorInfo(fallbackErr);
+          const wrapped: any = new Error(fallbackInfo.friendlyMessage);
+          wrapped.status = fallbackInfo.code;
+          throw wrapped;
+        }
+      } else {
+        const wrapped: any = new Error(info.friendlyMessage);
+        wrapped.status = info.code;
+        throw wrapped;
+      }
+    }
 
     const parsed = JSON.parse((response.text ?? '{}').trim()) as {
       marketSummary?: string;
@@ -579,7 +668,46 @@ const assetIntelligenceCache = new Map<
   string,
   { report: AssetIntelligenceReport; fetchedAt: number }
 >();
-const ASSET_INTEL_TTL_MS = 5 * 60_000;
+const inFlightIntelligenceRequests = new Map<string, Promise<AssetIntelligenceReport>>();
+const ASSET_INTEL_TTL_MS = 45 * 60_000;
+const INTEL_CACHE_FILE = path.resolve(process.cwd(), '.data', 'asset-intel-cache.json');
+let diskCacheLoaded = false;
+
+function loadIntelDiskCache(): void {
+  if (diskCacheLoaded) return;
+  diskCacheLoaded = true;
+  try {
+    if (!fs.existsSync(INTEL_CACHE_FILE)) return;
+    const raw = fs.readFileSync(INTEL_CACHE_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      { report: AssetIntelligenceReport; fetchedAt: number }
+    >;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v?.report?.aiGenerated && Date.now() - Number(v.fetchedAt || 0) < ASSET_INTEL_TTL_MS) {
+        assetIntelligenceCache.set(k, v);
+      }
+    }
+  } catch {
+    // ignore corrupt cache file
+  }
+}
+
+function saveIntelDiskCache(): void {
+  try {
+    const dir = path.dirname(INTEL_CACHE_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const obj: Record<string, { report: AssetIntelligenceReport; fetchedAt: number }> = {};
+    for (const [k, v] of assetIntelligenceCache.entries()) {
+      if (v.report.aiGenerated) {
+        obj[k] = v;
+      }
+    }
+    fs.writeFileSync(INTEL_CACHE_FILE, JSON.stringify(obj), 'utf-8');
+  } catch {
+    // ignore disk cache write errors
+  }
+}
 
 function extractJsonObject(rawText: string): any | null {
   const cleaned = rawText
@@ -611,35 +739,87 @@ export async function generateAssetIntelligenceReport(params: {
   holding?: PortfolioHolding | null;
   forceRefresh?: boolean;
 }): Promise<AssetIntelligenceReport> {
+  loadIntelDiskCache();
   const { coinId, symbol, name, snapshot, holding, forceRefresh = false } = params;
   const cacheKey = coinId.toLowerCase();
+
   const cached = assetIntelligenceCache.get(cacheKey);
-  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < ASSET_INTEL_TTL_MS) {
+  if (
+    !forceRefresh &&
+    cached &&
+    cached.report.aiGenerated &&
+    Date.now() - cached.fetchedAt < ASSET_INTEL_TTL_MS
+  ) {
     return cached.report;
   }
 
-  const ai = getGeminiClient();
-  const todayPtBr = new Date().toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  const existingInFlight = inFlightIntelligenceRequests.get(cacheKey);
+  if (existingInFlight && !forceRefresh) {
+    return existingInFlight;
+  }
 
-  const liveSnapshotContext = snapshot
-    ? `Preço atual ao vivo: US$ ${snapshot.priceUsd} | 24h: ${snapshot.change24hPct}% | 7d: ${snapshot.change7dPct}% | RSI(14): ${snapshot.indicators.rsi14.toFixed(1)} | Tendência EMA: ${snapshot.indicators.emaTrend} | Suporte: US$ ${snapshot.indicators.supportLevel} | Resistência: US$ ${snapshot.indicators.resistanceLevel}.`
-    : 'Cotação ao vivo em consulta.';
+  const workPromise = (async (): Promise<AssetIntelligenceReport> => {
+    const todayPtBr = new Date().toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
 
-  const holdingContext =
-    holding && holding.quantity > 0
-      ? `Posição do usuário na carteira: ${holding.quantity} ${symbol}, Preço Médio US$ ${holding.avgBuyPriceUsd.toFixed(4)}, Lucro/Prejuízo atual ${holding.unrealizedPnlPct.toFixed(2)}%.`
-      : 'Usuário ainda consultando detalhes da carteira.';
+    // Always gather real factual profile (CoinPaprika) + live real-time news (Yahoo Finance / Livecoins / Cointelegraph)
+    const factual = await fetchCoinFactualProfileAndNews({
+      coinId,
+      symbol,
+      name,
+      forceRefresh,
+    });
 
-  const prompt = `
-Pesquise na web (Google Search) os dados mais recentes de HOJE (${todayPtBr}) e todo o histórico completo da criptomoeda "${name}" (${symbol.toUpperCase()} / coinId: ${coinId}) desde a sua criação/lançamento até hoje (${todayPtBr}).
+    const liveSnapshotContext = snapshot
+      ? `Preço atual ao vivo: US$ ${snapshot.priceUsd} | 24h: ${snapshot.change24hPct.toFixed(2)}% | 7d: ${snapshot.change7dPct.toFixed(2)}% | RSI(14): ${snapshot.indicators.rsi14.toFixed(1)} | Tendência EMA: ${snapshot.indicators.emaTrend} | Suporte: US$ ${snapshot.indicators.supportLevel} | Resistência: US$ ${snapshot.indicators.resistanceLevel}.`
+      : 'Cotação ao vivo em consulta.';
+
+    const holdingContext =
+      holding && holding.quantity > 0
+        ? `Posição do usuário na carteira: ${holding.quantity} ${symbol}, Preço Médio US$ ${holding.avgBuyPriceUsd.toFixed(4)}, Lucro/Prejuízo atual ${holding.unrealizedPnlPct.toFixed(2)}%.`
+        : 'Usuário ainda consultando detalhes da carteira.';
+
+    const factualAthText = factual.athPriceUsd
+      ? `US$ ${factual.athPriceUsd.toLocaleString('en-US', { maximumFractionDigits: 4 })}${
+          factual.athDate
+            ? ` em ${new Date(factual.athDate).toLocaleDateString('pt-BR')}`
+            : ''
+        }${
+          factual.percentFromAth !== null
+            ? ` (${factual.percentFromAth.toFixed(1)}% abaixo da máxima)`
+            : ''
+        }`
+      : 'Dados históricos em consulta.';
+
+    const factualLiveFeedSummary =
+      factual.news.length > 0
+        ? factual.news
+            .map(
+              (n, i) =>
+                `${i + 1}. [${n.source} - ${n.publishedAt}] ${n.title}${n.url ? ` (${n.url})` : ''}`
+            )
+            .join('\n')
+        : 'Nenhuma manchete RSS em cache no momento.';
+
+    const prompt = `
+Pesquise os dados mais recentes de HOJE (${todayPtBr}) e o histórico completo da criptomoeda "${name}" (${symbol.toUpperCase()} / coinId: ${coinId}) desde a sua criação/lançamento até hoje (${todayPtBr}).
 
 Contexto técnico ao vivo no RD Crypto:
 ${liveSnapshotContext}
 ${holdingContext}
+
+Fatos verificados de mercado (CoinPaprika):
+- Ano/data de lançamento: ${factual.startedAt ? `${factual.originYear} (${factual.startedAt.slice(0, 10)})` : factual.originYear}
+- Consenso/Rede: ${factual.consensusAndNetwork}
+- Ranking Market Cap: ${factual.rank ? `#${factual.rank}` : 'N/D'}
+- Máxima Histórica (ATH) real: ${factualAthText}
+- Descrição base: ${factual.description || 'N/D'}
+
+Manchetes reais recentes coletadas agora em feeds de notícias:
+${factualLiveFeedSummary}
 
 Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) em Português do Brasil (PT-BR) seguindo exatamente esta estrutura:
 {
@@ -657,104 +837,205 @@ Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) e
   "aiOutlook": "Visão estratégica da IA considerando a tendência atual, proteção ao patrimônio (HODL) e os indicadores do ativo",
   "dailyNews": [
     {
-      "title": "Manchete real recente / de hoje sobre ${name} (${symbol})",
-      "summary": "Resumo objetivo em 1-2 frases explicando o impacto no preço ou ecossistema",
+      "title": "Manchete real recente / de hoje sobre ${name} (${symbol}) em PT-BR",
+      "summary": "Resumo objetivo em 1-2 frases em PT-BR explicando o impacto no preço ou ecossistema",
       "impact": "positivo | negativo | neutro",
       "source": "Nome do veículo/fonte",
       "publishedAt": "Hoje / data recente encontrada",
-      "url": "URL da notícia se encontrada na busca ou string vazia"
+      "url": "URL da notícia encontrada ou string vazia"
     }
   ]
 }
 
 Regras:
 - Inclua de 4 a 6 marcos em "milestones" em ordem cronológica (do início até hoje).
-- Inclua de 3 a 5 notícias REAIS e atuais encontradas via busca na web sobre ${name} (${symbol}) em "dailyNews" (priorize notícias de hoje e desta semana).
+- Inclua de 3 a 5 notícias REAIS e atuais sobre ${name} (${symbol}) ou mercado cripto em "dailyNews" traduzindo títulos/resumos para PT-BR quando necessário.
 - Escreva tudo em Português do Brasil (PT-BR).
 `;
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'Você é um especialista em criptoativos e pesquisa financeira em tempo real do RD Crypto. Utilize sempre o Google Search para verificar notícias atuais do dia e marcos históricos reais. Retorne apenas um objeto JSON válido em Português do Brasil (PT-BR).',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        tools: [{ googleSearch: {} }],
-      },
-    })
-  );
+    let response: any = null;
+    let modelUsed = '';
+    let lastError: unknown = null;
 
-  const rawText = (response.text ?? '').trim();
-  const parsed = extractJsonObject(rawText);
+    const systemInstruction =
+      'Você é um especialista em criptoativos e pesquisa financeira em tempo real do RD Crypto. Retorne apenas um objeto JSON válido em Português do Brasil (PT-BR).';
 
-  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const seenUrls = new Set<string>();
-  const groundingSources: AssetGroundingSource[] = [];
-  for (const chunk of groundingChunks) {
-    const uri = chunk?.web?.uri;
-    const title = chunk?.web?.title;
-    if (uri && !seenUrls.has(uri)) {
-      seenUrls.add(uri);
-      groundingSources.push({
-        title: String(title || uri),
-        url: String(uri),
-      });
+    if (process.env.GEMINI_API_KEY) {
+      const ai = getGeminiClient();
+      const attempts: Array<{
+        model: string;
+        useSearch: boolean;
+        thinkingLevel?: ThinkingLevel;
+      }> = [
+        { model: 'gemini-4-hydrogen', useSearch: true, thinkingLevel: ThinkingLevel.LOW },
+        { model: 'gemini-3.5-flash-lite', useSearch: true },
+        { model: 'gemini-3.5-flash-lite', useSearch: false },
+      ];
+
+      for (const attempt of attempts) {
+        try {
+          const config: Record<string, any> = {
+            systemInstruction,
+          };
+          if (attempt.thinkingLevel) {
+            config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+          }
+          if (attempt.useSearch) {
+            config.tools = [{ googleSearch: {} }];
+          } else {
+            config.responseMimeType = 'application/json';
+          }
+
+          response = await withRetry(
+            () =>
+              ai.models.generateContent({
+                model: attempt.model,
+                contents: prompt,
+                config,
+              }),
+            0
+          );
+          modelUsed = attempt.model;
+          break;
+        } catch (err: any) {
+          lastError = err;
+          const info = extractGeminiErrorInfo(err);
+          // For auth / invalid key errors (400/401/403), fail immediately without burning extra attempts
+          if (info.code === 400 || info.code === 401 || info.code === 403) {
+            break;
+          }
+        }
+      }
+    } else {
+      lastError = new Error('GEMINI_API_KEY não configurada no ambiente do servidor.');
     }
-  }
 
-  const normalizeImpact = (val: unknown): 'positivo' | 'negativo' | 'neutro' => {
-    const s = String(val ?? '').toLowerCase();
-    if (s.includes('pos')) return 'positivo';
-    if (s.includes('neg')) return 'negativo';
-    return 'neutro';
-  };
+    const normalizeImpact = (val: unknown): 'positivo' | 'negativo' | 'neutro' => {
+      const s = String(val ?? '').toLowerCase();
+      if (s.includes('pos')) return 'positivo';
+      if (s.includes('neg')) return 'negativo';
+      return 'neutro';
+    };
 
-  const report: AssetIntelligenceReport = {
-    coinId,
-    symbol: symbol.toUpperCase(),
-    name,
-    generatedAt: new Date().toISOString(),
-    originYear: String(parsed?.originYear || '—'),
-    foundersOrOrigin: String(parsed?.foundersOrOrigin || 'Ecossistema descentralizado'),
-    consensusAndNetwork: String(parsed?.consensusAndNetwork || 'Blockchain pública'),
-    corePurpose: String(
-      parsed?.corePurpose ||
-        `${name} (${symbol.toUpperCase()}) é um criptoativo negociado globalmente no mercado digital.`
-    ),
-    fullHistorySummary: String(
-      parsed?.fullHistorySummary ||
-        (rawText && !parsed ? rawText.slice(0, 1200) : `Histórico completo de ${name} até ${todayPtBr}.`)
-    ),
-    milestones: Array.isArray(parsed?.milestones)
-      ? parsed.milestones.slice(0, 7).map((m: any) => ({
-          period: String(m?.period || ''),
-          title: String(m?.title || ''),
-          description: String(m?.description || ''),
-        }))
-      : [],
-    allTimeHighContext: String(parsed?.allTimeHighContext || 'Dados históricos em consolidação.'),
-    allTimeLowContext: String(parsed?.allTimeLowContext || 'Dados iniciais em consolidação.'),
-    currentMarketStatus: String(parsed?.currentMarketStatus || liveSnapshotContext),
-    aiOutlook: String(
-      parsed?.aiOutlook ||
-        'Acompanhe suporte, resistência e RSI antes de realizar novos aportes ou vendas parciais.'
-    ),
-    dailyNews: Array.isArray(parsed?.dailyNews)
-      ? parsed.dailyNews.slice(0, 6).map((n: any) => ({
+    // If Gemini failed on all tiers (e.g. 429 quota exhausted across the key), NEVER fabricate AI text:
+    // Surface the clear friendly Gemini error AND return genuine real-time CoinPaprika + live news facts.
+    if (!response) {
+      const errInfo = extractGeminiErrorInfo(lastError);
+      const report: AssetIntelligenceReport = {
+        coinId,
+        symbol: symbol.toUpperCase(),
+        name,
+        generatedAt: new Date().toISOString(),
+        aiGenerated: false,
+        aiError: errInfo.friendlyMessage,
+        aiErrorCode: errInfo.code,
+        originYear: factual.originYear,
+        foundersOrOrigin: factual.foundersOrOrigin,
+        consensusAndNetwork: factual.consensusAndNetwork,
+        corePurpose: factual.description || '',
+        fullHistorySummary: '',
+        milestones: [],
+        allTimeHighContext: factualAthText,
+        allTimeLowContext: factual.rank
+          ? `Ranking global #${factual.rank}${
+              factual.marketCapUsd
+                ? ` · Market Cap US$ ${(factual.marketCapUsd / 1e9).toFixed(2)}B`
+                : ''
+            }`
+          : 'Dados iniciais via CoinPaprika indisponíveis no momento.',
+        currentMarketStatus: liveSnapshotContext,
+        aiOutlook: '',
+        dailyNews: factual.news,
+        groundingSources: factual.sources,
+      };
+      return report;
+    }
+
+    const rawText = (response.text ?? '').trim();
+    const parsed = extractJsonObject(rawText);
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const seenUrls = new Set<string>();
+    const groundingSources: AssetGroundingSource[] = [];
+    for (const chunk of groundingChunks) {
+      const uri = chunk?.web?.uri;
+      const title = chunk?.web?.title;
+      if (uri && !seenUrls.has(uri)) {
+        seenUrls.add(uri);
+        groundingSources.push({
+          title: String(title || uri),
+          url: String(uri),
+        });
+      }
+    }
+    for (const src of factual.sources) {
+      if (src.url && !seenUrls.has(src.url)) {
+        seenUrls.add(src.url);
+        groundingSources.push(src);
+      }
+    }
+
+    const aiNews = Array.isArray(parsed?.dailyNews)
+      ? parsed.dailyNews.slice(0, 6).map((n: any, idx: number) => ({
           title: String(n?.title || `Atualização de mercado — ${symbol.toUpperCase()}`),
           summary: String(n?.summary || ''),
           impact: normalizeImpact(n?.impact),
           source: String(n?.source || 'Mercado Cripto'),
           publishedAt: String(n?.publishedAt || todayPtBr),
-          url: typeof n?.url === 'string' && n.url.startsWith('http') ? n.url : undefined,
+          url:
+            typeof n?.url === 'string' && n.url.startsWith('http')
+              ? n.url
+              : factual.news[idx]?.url,
         }))
-      : [],
-    groundingSources: groundingSources.slice(0, 8),
-  };
+      : [];
 
-  assetIntelligenceCache.set(cacheKey, { report, fetchedAt: Date.now() });
-  return report;
+    const report: AssetIntelligenceReport = {
+      coinId,
+      symbol: symbol.toUpperCase(),
+      name,
+      generatedAt: new Date().toISOString(),
+      aiGenerated: true,
+      aiModelUsed: modelUsed,
+      originYear: String(parsed?.originYear || factual.originYear || '—'),
+      foundersOrOrigin: String(parsed?.foundersOrOrigin || factual.foundersOrOrigin),
+      consensusAndNetwork: String(parsed?.consensusAndNetwork || factual.consensusAndNetwork),
+      corePurpose: String(
+        parsed?.corePurpose ||
+          factual.description ||
+          `${name} (${symbol.toUpperCase()}) é um criptoativo negociado globalmente no mercado digital.`
+      ),
+      fullHistorySummary: String(
+        parsed?.fullHistorySummary ||
+          (rawText && !parsed
+            ? rawText.slice(0, 1200)
+            : `Histórico completo de ${name} até ${todayPtBr}.`)
+      ),
+      milestones: Array.isArray(parsed?.milestones)
+        ? parsed.milestones.slice(0, 7).map((m: any) => ({
+            period: String(m?.period || ''),
+            title: String(m?.title || ''),
+            description: String(m?.description || ''),
+          }))
+        : [],
+      allTimeHighContext: String(parsed?.allTimeHighContext || factualAthText),
+      allTimeLowContext: String(parsed?.allTimeLowContext || 'Dados iniciais em consolidação.'),
+      currentMarketStatus: String(parsed?.currentMarketStatus || liveSnapshotContext),
+      aiOutlook: String(
+        parsed?.aiOutlook ||
+          'Acompanhe suporte, resistência e RSI antes de realizar novos aportes ou vendas parciais.'
+      ),
+      dailyNews: aiNews.length > 0 ? aiNews : factual.news,
+      groundingSources: groundingSources.slice(0, 8),
+    };
+
+    assetIntelligenceCache.set(cacheKey, { report, fetchedAt: Date.now() });
+    saveIntelDiskCache();
+    return report;
+  })().finally(() => {
+    inFlightIntelligenceRequests.delete(cacheKey);
+  });
+
+  inFlightIntelligenceRequests.set(cacheKey, workPromise);
+  return workPromise;
 }
 

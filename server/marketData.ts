@@ -1,4 +1,11 @@
-import type { AssetChartRange, ChartPoint, MarketSnapshot, WatchlistAsset } from '../src/types/crypto.ts';
+import type {
+  AssetChartRange,
+  AssetGroundingSource,
+  AssetNewsItem,
+  ChartPoint,
+  MarketSnapshot,
+  WatchlistAsset,
+} from '../src/types/crypto.ts';
 import {
   calculateBollingerArray,
   calculateEMAArray,
@@ -8,6 +15,9 @@ import {
 
 interface CachedSeries {
   timestamps: number[];
+  opens?: number[];
+  highs?: number[];
+  lows?: number[];
   closes: number[];
   volumes: number[];
   fetchedAt: number;
@@ -194,14 +204,20 @@ async function fetchBinanceKlines(
     if (!Array.isArray(rows) || rows.length < 10) return null;
 
     const timestamps: number[] = [];
+    const opens: number[] = [];
+    const highs: number[] = [];
+    const lows: number[] = [];
     const closes: number[] = [];
     const volumes: number[] = [];
     for (const row of rows) {
       timestamps.push(Number(row[0]));
+      opens.push(Number(row[1]));
+      highs.push(Number(row[2]));
+      lows.push(Number(row[3]));
       closes.push(Number(row[4]));
       volumes.push(Number(row[5]));
     }
-    return { timestamps, closes, volumes, fetchedAt: Date.now() };
+    return { timestamps, opens, highs, lows, closes, volumes, fetchedAt: Date.now() };
   } catch {
     return null;
   }
@@ -301,12 +317,24 @@ async function fetchCryptoCompareSeries(
     const res = await fetch(endpoint, { signal: AbortSignal.timeout(7000) });
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      Data?: { Data?: Array<{ time: number; close: number; volumeto: number }> };
+      Data?: {
+        Data?: Array<{
+          time: number;
+          open?: number;
+          high?: number;
+          low?: number;
+          close: number;
+          volumeto: number;
+        }>;
+      };
     };
     const rows = (json?.Data?.Data ?? []).filter((r) => Number.isFinite(r.close) && r.close > 0);
     if (rows.length < 10) return null;
     return {
       timestamps: rows.map((r) => r.time * 1000),
+      opens: rows.map((r) => (Number.isFinite(r.open) && Number(r.open) > 0 ? Number(r.open) : r.close)),
+      highs: rows.map((r) => (Number.isFinite(r.high) && Number(r.high) > 0 ? Number(r.high) : r.close)),
+      lows: rows.map((r) => (Number.isFinite(r.low) && Number(r.low) > 0 ? Number(r.low) : r.close)),
       closes: rows.map((r) => r.close),
       volumes: rows.map((r) => r.volumeto ?? 0),
       fetchedAt: Date.now(),
@@ -318,17 +346,40 @@ async function fetchCryptoCompareSeries(
 
 function downsampleSeries(series: CachedSeries, maxPoints = 360): CachedSeries {
   if (series.closes.length <= maxPoints) return series;
-  const step = (series.closes.length - 1) / (maxPoints - 1);
+  const bucketSize = series.closes.length / maxPoints;
   const timestamps: number[] = [];
+  const opens: number[] = [];
+  const highs: number[] = [];
+  const lows: number[] = [];
   const closes: number[] = [];
   const volumes: number[] = [];
+
   for (let i = 0; i < maxPoints; i++) {
-    const idx = i === maxPoints - 1 ? series.closes.length - 1 : Math.round(i * step);
-    timestamps.push(series.timestamps[idx]);
-    closes.push(series.closes[idx]);
-    volumes.push(series.volumes[idx] ?? 0);
+    const startIdx = Math.floor(i * bucketSize);
+    const endIdx = Math.min(
+      series.closes.length - 1,
+      Math.max(startIdx, Math.floor((i + 1) * bucketSize) - 1)
+    );
+    const firstOpen = series.opens?.[startIdx] ?? series.closes[startIdx];
+    const lastClose = series.closes[endIdx];
+    let hi = series.highs?.[startIdx] ?? series.closes[startIdx];
+    let lo = series.lows?.[startIdx] ?? series.closes[startIdx];
+    let vol = 0;
+    for (let j = startIdx; j <= endIdx; j++) {
+      const ch = series.highs?.[j] ?? series.closes[j];
+      const cl = series.lows?.[j] ?? series.closes[j];
+      if (ch > hi) hi = ch;
+      if (cl < lo) lo = cl;
+      vol += series.volumes[j] ?? 0;
+    }
+    timestamps.push(series.timestamps[endIdx]);
+    opens.push(firstOpen);
+    highs.push(Math.max(hi, firstOpen, lastClose));
+    lows.push(Math.min(lo, firstOpen, lastClose));
+    closes.push(lastClose);
+    volumes.push(vol);
   }
-  return { timestamps, closes, volumes, fetchedAt: series.fetchedAt };
+  return { timestamps, opens, highs, lows, closes, volumes, fetchedAt: series.fetchedAt };
 }
 
 export async function getSeriesForAsset(
@@ -337,7 +388,14 @@ export async function getSeriesForAsset(
 ): Promise<CachedSeries | null> {
   const cacheKey = `${asset.id}:${range}`;
   const cached = seriesCache.get(cacheKey);
-  const ttl = range === 'live' ? 12_000 : range === '24h' ? 30_000 : SERIES_TTL_MS;
+  const ttl =
+    range === 'live'
+      ? 5_000
+      : range === '15m' || range === '1h'
+      ? 15_000
+      : range === '24h' || range === '4h'
+      ? 30_000
+      : SERIES_TTL_MS;
   if (cached && Date.now() - cached.fetchedAt < ttl) {
     return cached;
   }
@@ -347,6 +405,12 @@ export async function getSeriesForAsset(
 
   if (range === 'live') {
     series = await fetchBinanceKlines(binancePair, '1m', 120);
+  } else if (range === '15m') {
+    series = await fetchBinanceKlines(binancePair, '15m', 140);
+  } else if (range === '1h') {
+    series = await fetchBinanceKlines(binancePair, '1h', 140);
+  } else if (range === '4h') {
+    series = await fetchBinanceKlines(binancePair, '4h', 140);
   } else if (range === '24h') {
     series = await fetchBinanceKlines(binancePair, '15m', 96);
   } else if (range === '7d') {
@@ -367,11 +431,11 @@ export async function getSeriesForAsset(
 
   if (!series) {
     const days =
-      range === 'live' || range === '24h'
+      range === 'live' || range === '15m' || range === '24h'
         ? 1
-        : range === '7d'
+        : range === '1h' || range === '7d'
         ? 7
-        : range === '30d'
+        : range === '4h' || range === '30d'
         ? 30
         : range === '90d'
         ? 90
@@ -381,9 +445,18 @@ export async function getSeriesForAsset(
 
   if (!series) {
     if (range === '1y' || range === 'all') {
-      series = await fetchCryptoCompareSeries(asset.symbol, range === 'all' ? 2000 : 365, range === 'all' ? 'allDay' : 'day');
+      series = await fetchCryptoCompareSeries(
+        asset.symbol,
+        range === 'all' ? 2000 : 365,
+        range === 'all' ? 'allDay' : 'day'
+      );
     } else {
-      const limit = range === 'live' || range === '24h' ? 24 : range === '7d' ? 168 : 300;
+      const limit =
+        range === 'live' || range === '15m' || range === '24h'
+          ? 48
+          : range === '1h' || range === '7d'
+          ? 168
+          : 300;
       series = await fetchCryptoCompareSeries(asset.symbol, limit, 'hour');
     }
   }
@@ -538,15 +611,26 @@ export async function getAssetChartSeries(
   const bb = calculateBollingerArray(series.closes, 20, 2);
   const rsi = calculateRSIArray(series.closes, 14);
 
-  return series.closes.map((price, idx) => ({
-    timestamp: series.timestamps[idx],
-    price,
-    ema9: ema9[idx],
-    ema21: ema21[idx],
-    bollingerUpper: bb.upper[idx],
-    bollingerLower: bb.lower[idx],
-    rsi: rsi[idx],
-  }));
+  return series.closes.map((price, idx) => {
+    const prevPrice = idx > 0 ? series.closes[idx - 1] : price;
+    const open = series.opens?.[idx] ?? prevPrice;
+    const high = series.highs?.[idx] ?? Math.max(open, price);
+    const low = series.lows?.[idx] ?? Math.min(open, price);
+    return {
+      timestamp: series.timestamps[idx],
+      price,
+      open,
+      high,
+      low,
+      close: price,
+      volume: series.volumes[idx] ?? 0,
+      ema9: ema9[idx],
+      ema21: ema21[idx],
+      bollingerUpper: bb.upper[idx],
+      bollingerLower: bb.lower[idx],
+      rsi: rsi[idx],
+    };
+  });
 }
 
 export async function getPortfolioHistorySeries(
@@ -755,4 +839,420 @@ export async function searchCryptos(
   }
 
   return [];
+}
+
+export interface CoinFactualProfileAndNews {
+  originYear: string;
+  startedAt: string | null;
+  foundersOrOrigin: string;
+  consensusAndNetwork: string;
+  description: string;
+  rank: number | null;
+  marketCapUsd: number | null;
+  athPriceUsd: number | null;
+  athDate: string | null;
+  percentFromAth: number | null;
+  totalSupply: number | null;
+  maxSupply: number | null;
+  websiteUrl: string | null;
+  news: AssetNewsItem[];
+  sources: AssetGroundingSource[];
+}
+
+const KNOWN_PAPRIKA_IDS: Record<string, string> = {
+  bitcoin: 'btc-bitcoin',
+  ethereum: 'eth-ethereum',
+  solana: 'sol-solana',
+  binancecoin: 'bnb-binance-coin',
+  ripple: 'xrp-xrp',
+  cardano: 'ada-cardano',
+  dogecoin: 'doge-dogecoin',
+  avalanche: 'avax-avalanche',
+  'avalanche-2': 'avax-avalanche',
+  chainlink: 'link-chainlink',
+  polkadot: 'dot-polkadot',
+  tron: 'trx-tron',
+  toncoin: 'ton-toncoin',
+  'the-open-network': 'ton-toncoin',
+  sui: 'sui-sui',
+  near: 'near-near-protocol',
+  litecoin: 'ltc-litecoin',
+  uniswap: 'uni-uniswap',
+  polygon: 'matic-polygon',
+  'matic-network': 'matic-polygon',
+  'polygon-ecosystem-token': 'pol-polygon-ecosystem-token',
+  arbitrum: 'arb-arbitrum',
+  optimism: 'op-optimism',
+  aptos: 'apt-aptos',
+  'shiba-inu': 'shib-shiba-inu',
+  pepe: 'pepe-pepe',
+  stellar: 'xlm-stellar',
+  cosmos: 'atom-cosmos',
+  aave: 'aave-aave',
+  injective: 'inj-injective-protocol',
+  'injective-protocol': 'inj-injective-protocol',
+  render: 'rndr-render-token',
+  'render-token': 'rndr-render-token',
+};
+
+const factualProfileCache = new Map<
+  string,
+  { data: Omit<CoinFactualProfileAndNews, 'news' | 'sources'>; fetchedAt: number }
+>();
+const liveNewsCache = new Map<
+  string,
+  { news: AssetNewsItem[]; sources: AssetGroundingSource[]; fetchedAt: number }
+>();
+
+function stripXmlHtml(input: string): string {
+  return input
+    .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseRssTag(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i');
+  const match = block.match(re);
+  return match ? stripXmlHtml(match[1]) : '';
+}
+
+function parseRssItems(xml: string, defaultSource: string): Array<{
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  timestampMs: number;
+}> {
+  const items: Array<{
+    title: string;
+    summary: string;
+    url: string;
+    source: string;
+    timestampMs: number;
+  }> = [];
+  const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
+  for (const raw of itemMatches.slice(0, 25)) {
+    const title = parseRssTag(raw, 'title');
+    const url = parseRssTag(raw, 'link');
+    const desc = parseRssTag(raw, 'description');
+    const pubDate = parseRssTag(raw, 'pubDate');
+    const parsedTime = pubDate ? Date.parse(pubDate) : NaN;
+    if (title && url.startsWith('http')) {
+      items.push({
+        title,
+        summary: desc.slice(0, 240),
+        url,
+        source: defaultSource,
+        timestampMs: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
+      });
+    }
+  }
+  return items;
+}
+
+async function resolveCoinPaprikaId(
+  coinId: string,
+  symbol: string,
+  name: string
+): Promise<string | null> {
+  const lowerId = coinId.toLowerCase();
+  if (KNOWN_PAPRIKA_IDS[lowerId]) return KNOWN_PAPRIKA_IDS[lowerId];
+  const symLower = symbol.toLowerCase();
+  if (/^[a-z0-9]+-[a-z0-9-]+$/.test(lowerId) && lowerId.startsWith(`${symLower}-`)) {
+    return lowerId;
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.coinpaprika.com/v1/search?q=${encodeURIComponent(symbol)}&c=currencies&limit=8`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        currencies?: Array<{ id: string; symbol: string; name: string; rank: number }>;
+      };
+      const list = json.currencies ?? [];
+      const exactBoth = list.find(
+        (c) =>
+          c.symbol.toUpperCase() === symbol.toUpperCase() &&
+          c.name.toLowerCase() === name.toLowerCase()
+      );
+      if (exactBoth) return exactBoth.id;
+      const exactSym = list
+        .filter((c) => c.symbol.toUpperCase() === symbol.toUpperCase() && c.rank > 0)
+        .sort((a, b) => a.rank - b.rank)[0];
+      if (exactSym) return exactSym.id;
+      if (list[0]?.id) return list[0].id;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function fetchCoinFactualProfileAndNews(params: {
+  coinId: string;
+  symbol: string;
+  name: string;
+  forceRefresh?: boolean;
+}): Promise<CoinFactualProfileAndNews> {
+  const { coinId, symbol, name, forceRefresh = false } = params;
+  const cacheKey = `${coinId.toLowerCase()}_${symbol.toUpperCase()}`;
+
+  let profileData = factualProfileCache.get(cacheKey);
+  if (!profileData || Date.now() - profileData.fetchedAt > 30 * 60_000) {
+    let originYear = '—';
+    let startedAt: string | null = null;
+    let foundersOrOrigin = 'Ecossistema descentralizado';
+    let consensusAndNetwork = 'Blockchain pública';
+    let description = '';
+    let rank: number | null = null;
+    let marketCapUsd: number | null = null;
+    let athPriceUsd: number | null = null;
+    let athDate: string | null = null;
+    let percentFromAth: number | null = null;
+    let totalSupply: number | null = null;
+    let maxSupply: number | null = null;
+    let websiteUrl: string | null = null;
+
+    const paprikaId = await resolveCoinPaprikaId(coinId, symbol, name);
+    if (paprikaId) {
+      const [coinRes, tickerRes] = await Promise.allSettled([
+        fetch(`https://api.coinpaprika.com/v1/coins/${encodeURIComponent(paprikaId)}`, {
+          signal: AbortSignal.timeout(4500),
+        }),
+        fetch(`https://api.coinpaprika.com/v1/tickers/${encodeURIComponent(paprikaId)}`, {
+          signal: AbortSignal.timeout(4500),
+        }),
+      ]);
+
+      if (coinRes.status === 'fulfilled' && coinRes.value.ok) {
+        const coinJson = (await coinRes.value.json()) as any;
+        const startRaw = coinJson?.started_at || coinJson?.first_data_at;
+        if (startRaw && typeof startRaw === 'string') {
+          const dt = new Date(startRaw);
+          if (!Number.isNaN(dt.getTime())) {
+            startedAt = dt.toISOString();
+            originYear = String(dt.getUTCFullYear());
+          }
+        }
+        const teamList: Array<{ name?: string; position?: string }> = Array.isArray(coinJson?.team)
+          ? coinJson.team
+          : [];
+        if (teamList.length > 0) {
+          foundersOrOrigin = teamList
+            .slice(0, 3)
+            .map((t) => (t.position ? `${t.name} (${t.position})` : t.name))
+            .filter(Boolean)
+            .join(', ');
+        } else if (coinJson?.org_structure) {
+          foundersOrOrigin = String(coinJson.org_structure);
+        }
+        const proof = coinJson?.proof_type ? String(coinJson.proof_type) : '';
+        const algo = coinJson?.hash_algorithm ? String(coinJson.hash_algorithm) : '';
+        if (proof && algo && proof !== 'None') {
+          consensusAndNetwork = `${proof} (${algo})`;
+        } else if (proof && proof !== 'None') {
+          consensusAndNetwork = proof;
+        }
+        if (typeof coinJson?.description === 'string') {
+          description = coinJson.description.trim();
+        }
+        if (typeof coinJson?.rank === 'number' && coinJson.rank > 0) {
+          rank = coinJson.rank;
+        }
+        const site = coinJson?.links?.website?.[0];
+        if (typeof site === 'string' && site.startsWith('http')) {
+          websiteUrl = site;
+        }
+      }
+
+      if (tickerRes.status === 'fulfilled' && tickerRes.value.ok) {
+        const tickerJson = (await tickerRes.value.json()) as any;
+        const usdQuote = tickerJson?.quotes?.USD;
+        if (typeof tickerJson?.rank === 'number' && tickerJson.rank > 0) {
+          rank = tickerJson.rank;
+        }
+        if (typeof usdQuote?.market_cap === 'number') marketCapUsd = usdQuote.market_cap;
+        if (typeof usdQuote?.ath_price === 'number') athPriceUsd = usdQuote.ath_price;
+        if (typeof usdQuote?.ath_date === 'string') athDate = usdQuote.ath_date;
+        if (typeof usdQuote?.percent_from_price_ath === 'number') {
+          percentFromAth = usdQuote.percent_from_price_ath;
+        }
+        if (typeof tickerJson?.total_supply === 'number') totalSupply = tickerJson.total_supply;
+        if (typeof tickerJson?.max_supply === 'number') maxSupply = tickerJson.max_supply;
+      }
+    }
+
+    profileData = {
+      data: {
+        originYear,
+        startedAt,
+        foundersOrOrigin,
+        consensusAndNetwork,
+        description,
+        rank,
+        marketCapUsd,
+        athPriceUsd,
+        athDate,
+        percentFromAth,
+        totalSupply,
+        maxSupply,
+        websiteUrl,
+      },
+      fetchedAt: Date.now(),
+    };
+    factualProfileCache.set(cacheKey, profileData);
+  }
+
+  let newsEntry = liveNewsCache.get(cacheKey);
+  if (forceRefresh || !newsEntry || Date.now() - newsEntry.fetchedAt > 5 * 60_000) {
+    const collected: Array<{
+      title: string;
+      summary: string;
+      url: string;
+      source: string;
+      timestampMs: number;
+      relevant: boolean;
+    }> = [];
+
+    const nameRegex = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const symRegex = new RegExp(`\\b${symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const isRelevant = (text: string) => nameRegex.test(text) || symRegex.test(text);
+
+    const [yahooRes, livecoinsRes, cointelegraphRes] = await Promise.allSettled([
+      fetch(
+        `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+          `${name} crypto`
+        )}&newsCount=6`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(4500),
+        }
+      ),
+      fetch('https://livecoins.com.br/feed/', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(4500),
+      }),
+      fetch('https://cointelegraph.com/rss', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(4500),
+      }),
+    ]);
+
+    if (yahooRes.status === 'fulfilled' && yahooRes.value.ok) {
+      try {
+        const yJson = (await yahooRes.value.json()) as { news?: any[] };
+        for (const n of yJson.news ?? []) {
+          if (n?.title && n?.link) {
+            const title = String(n.title);
+            collected.push({
+              title,
+              summary: '',
+              url: String(n.link),
+              source: String(n.publisher || 'Yahoo Finance'),
+              timestampMs:
+                typeof n.providerPublishTime === 'number'
+                  ? n.providerPublishTime * 1000
+                  : Date.now(),
+              relevant: isRelevant(title),
+            });
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (livecoinsRes.status === 'fulfilled' && livecoinsRes.value.ok) {
+      try {
+        const xml = await livecoinsRes.value.text();
+        for (const item of parseRssItems(xml, 'Livecoins (PT-BR)')) {
+          collected.push({
+            ...item,
+            relevant: isRelevant(`${item.title} ${item.summary}`),
+          });
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (cointelegraphRes.status === 'fulfilled' && cointelegraphRes.value.ok) {
+      try {
+        const xml = await cointelegraphRes.value.text();
+        for (const item of parseRssItems(xml, 'Cointelegraph')) {
+          collected.push({
+            ...item,
+            relevant: isRelevant(`${item.title} ${item.summary}`),
+          });
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    const seenLinks = new Set<string>();
+    const deduped = collected.filter((c) => {
+      const key = c.title.toLowerCase();
+      if (seenLinks.has(c.url) || seenLinks.has(key)) return false;
+      seenLinks.add(c.url);
+      seenLinks.add(key);
+      return true;
+    });
+
+    const relevantItems = deduped
+      .filter((c) => c.relevant)
+      .sort((a, b) => b.timestampMs - a.timestampMs);
+    const marketFallback = deduped
+      .filter((c) => !c.relevant)
+      .sort((a, b) => b.timestampMs - a.timestampMs);
+
+    const chosen = [...relevantItems, ...marketFallback].slice(0, 6);
+    const news: AssetNewsItem[] = chosen.map((item) => ({
+      title: item.title,
+      summary:
+        item.summary ||
+        (item.relevant
+          ? `Notícia relacionada a ${name} (${symbol.toUpperCase()}) publicada em ${item.source}.`
+          : `Destaque atual do mercado cripto geral publicado em ${item.source}.`),
+      impact: 'neutro',
+      source: item.source,
+      publishedAt: new Date(item.timestampMs).toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      }),
+      url: item.url,
+    }));
+
+    const sources: AssetGroundingSource[] = chosen.slice(0, 5).map((item) => ({
+      title: `${item.source}: ${item.title.slice(0, 55)}`,
+      url: item.url,
+    }));
+    if (profileData.data.websiteUrl) {
+      sources.unshift({
+        title: `Site Oficial — ${name}`,
+        url: profileData.data.websiteUrl,
+      });
+    }
+
+    newsEntry = { news, sources, fetchedAt: Date.now() };
+    liveNewsCache.set(cacheKey, newsEntry);
+  }
+
+  return {
+    ...profileData.data,
+    news: newsEntry.news,
+    sources: newsEntry.sources,
+  };
 }
