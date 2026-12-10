@@ -2,7 +2,11 @@ import { Check, Copy, Download, Laptop, Share, Smartphone, Tablet, X } from 'luc
 import { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 
-export function PWAInstallButton() {
+interface PWAInstallButtonProps {
+  compact?: boolean;
+}
+
+export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -38,16 +42,29 @@ export function PWAInstallButton() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void handleAction()}
-        title="Baixar aplicativo para celular, tablet ou computador"
-        aria-label="Baixar aplicativo"
-        className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
-      >
-        <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-        <span className="hidden sm:inline">Baixar app</span>
-      </button>
+      {compact ? (
+        <button
+          type="button"
+          onClick={() => void handleAction()}
+          title="Baixar aplicativo para celular, tablet ou computador"
+          aria-label="Baixar aplicativo"
+          className="w-full py-1.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors"
+        >
+          <Download className="w-[15px] h-[15px] text-sky-600 dark:text-cyan-400" />
+          <span className="text-[9px] font-medium leading-tight">App</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void handleAction()}
+          title="Baixar aplicativo para celular, tablet ou computador"
+          aria-label="Baixar aplicativo"
+          className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <span className="hidden sm:inline">Baixar app</span>
+        </button>
+      )}
 
       {showGuide && (
         <div

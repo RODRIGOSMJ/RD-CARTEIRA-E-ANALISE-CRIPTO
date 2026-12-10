@@ -1,27 +1,22 @@
 import {
-  Activity,
   Bell,
   BrainCircuit,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clock,
-  Cloud,
   CloudCheck,
-  Coins,
   Copy,
   ExternalLink,
   History,
   LayoutDashboard,
   Loader2,
+  LogIn,
   LogOut,
-  Menu,
-  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
-  Sun,
   Trash2,
   User as UserIcon,
   Wallet,
@@ -41,7 +36,6 @@ import { LeftSidebar } from './components/LeftSidebar.tsx';
 import { MonitorView } from './components/MonitorView.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PortfolioView } from './components/PortfolioView.tsx';
-import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { SignalBadge } from './components/SignalBadge.tsx';
 import { Sparkline } from './components/Sparkline.tsx';
 import { TelegramSettingsPanel } from './components/TelegramSettingsPanel.tsx';
@@ -233,7 +227,16 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>(getInitialNavTab);
   const [historyCoinFilter, setHistoryCoinFilter] = useState<string>('ALL');
-  const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('rd_crypto_sidebar_hidden_v1');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // ignore storage errors
+    }
+    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+  });
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(null);
   const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
@@ -275,7 +278,6 @@ export default function App() {
   const [pullDistance, setPullDistance] = useState(0);
 
   const cloudMenuRef = useRef<HTMLDivElement | null>(null);
-  const navMenuRef = useRef<HTMLDivElement | null>(null);
   const localStateRef = useRef<AppStatePayload | null>(null);
   const cloudDataRef = useRef<CloudWorkspaceData | null>(null);
   const cloudSnapshotsRef = useRef<Record<string, MarketSnapshot>>({});
@@ -365,22 +367,12 @@ export default function App() {
   }, [cloudMenuOpen]);
 
   useEffect(() => {
-    if (!navMenuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (navMenuRef.current && !navMenuRef.current.contains(event.target as Node)) {
-        setNavMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setNavMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [navMenuOpen]);
+    try {
+      localStorage.setItem('rd_crypto_sidebar_hidden_v1', sidebarHidden ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarHidden]);
 
   // Persist active tab, subtabs, and selected coin across browser reloads / pull-to-refresh
   useEffect(() => {
@@ -1957,12 +1949,18 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:pl-[68px] bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500 relative">
+    <div
+      className={`min-h-screen flex flex-col bg-transparent text-slate-900 dark:text-slate-100 transition-all duration-300 relative ${
+        sidebarHidden ? 'pl-0' : 'md:pl-[56px]'
+      }`}
+    >
       {/* Optional custom user background wallpaper behind frosted UI */}
       {customBgUrl && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 md:left-[68px] pointer-events-none z-0 overflow-hidden"
+          className={`fixed inset-0 pointer-events-none z-0 overflow-hidden transition-all duration-300 ${
+            sidebarHidden ? 'left-0' : 'md:left-[56px]'
+          }`}
         >
           <div
             className="absolute inset-0 bg-cover bg-center scale-[1.01]"
@@ -1981,12 +1979,19 @@ export default function App() {
       <LeftSidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        hidden={sidebarHidden}
+        onHide={() => setSidebarHidden(true)}
         unreadAlertsCount={counts.unread}
         cloudUser={cloudUser}
         authReady={authReady}
         authBusy={authBusy}
         onSignIn={() => void handleGoogleSignIn()}
         onSignOut={() => void handleGoogleSignOut()}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+        isStudying={Boolean(state?.isStudying)}
+        canStudy={!loading && (state?.watchlist.length ?? 0) > 0}
+        onRunStudy={() => handleRunStudy()}
         avatarDataUrl={customAvatarUrl}
         backgroundDataUrl={customBgUrl}
         onChangeAvatar={handleUpdateCustomAvatar}
@@ -1995,11 +2000,25 @@ export default function App() {
         onSetProfileOpen={setProfileModalOpen}
       />
 
-      {/* Frosted Mood-Reactive Top Bar with Brand, Live USD/BRL Rate & Right Controls */}
+      {/* Minimal Top Bar: Sidebar Toggle + RD Crypto + USD/BRL on Left, Login on Right */}
       <header className="sticky top-0 z-30 border-b border-[var(--mood-header-border)] bg-[var(--mood-header-bg)] backdrop-blur-xl transition-colors duration-500">
-        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Left: Brand wordmark + Live USD/BRL quote */}
+        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Left: Sidebar Toggle + Brand wordmark + Live USD/BRL quote */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarHidden((prev) => !prev)}
+              title={sidebarHidden ? 'Mostrar menu lateral' : 'Ocultar menu lateral'}
+              aria-label={sidebarHidden ? 'Mostrar menu lateral' : 'Ocultar menu lateral'}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+            >
+              {sidebarHidden ? (
+                <PanelLeftOpen className="w-4 h-4 text-sky-600 dark:text-cyan-300" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('painel')}
@@ -2035,44 +2054,49 @@ export default function App() {
             )}
           </div>
 
-          {/* Right Corner: Cloud sync + Theme toggle + PWA Install + Study CTA + Unified Corner Menu */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Corner: Clean Login / Logged User Account Control */}
+          <div className="flex items-center shrink-0">
             {authReady && (
               <div className="relative" ref={cloudMenuRef}>
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={() => {
-                    if (cloudUser) {
-                      setCloudMenuOpen((prev) => !prev);
-                    } else {
-                      void handleGoogleSignIn();
-                    }
-                  }}
-                  title={
-                    cloudUser
-                      ? `Nuvem sincronizada (${cloudUser.email ?? 'Conta Google'})`
-                      : 'Sincronizar conta na nuvem'
-                  }
-                  aria-label={
-                    cloudUser
-                      ? `Nuvem sincronizada (${cloudUser.email ?? 'Conta Google'})`
-                      : 'Sincronizar conta na nuvem'
-                  }
-                  className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors disabled:opacity-50 ${
-                    cloudUser
-                      ? 'border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
-                      : 'border-slate-300 dark:border-white/10 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300'
-                  }`}
-                >
-                  {authBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : cloudUser ? (
-                    <CloudCheck className="w-4 h-4" />
-                  ) : (
-                    <Cloud className="w-4 h-4" />
-                  )}
-                </button>
+                {cloudUser ? (
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => setCloudMenuOpen((prev) => !prev)}
+                    title={`Conta conectada (${cloudUser.email ?? 'Google'})`}
+                    className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/15 text-slate-800 dark:text-slate-100 text-xs font-medium transition-colors disabled:opacity-50"
+                  >
+                    <div className="w-6 h-6 rounded-full overflow-hidden border border-emerald-400/50 bg-slate-200 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                      {customAvatarUrl || cloudUser.photoURL ? (
+                        <img
+                          src={customAvatarUrl || cloudUser.photoURL || ''}
+                          alt="Perfil"
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <UserIcon className="w-3.5 h-3.5 text-emerald-500" />
+                      )}
+                    </div>
+                    <span className="max-w-[110px] truncate font-semibold">
+                      {cloudUser.displayName?.trim().split(/\s+/)[0] || 'Conta'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 hover:from-sky-500 hover:via-cyan-500 hover:to-teal-500 text-white shadow-sm shadow-sky-500/20 transition-all disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {authBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <LogIn className="w-3.5 h-3.5" />
+                    )}
+                    <span>Login</span>
+                  </button>
+                )}
 
                 {cloudUser && cloudMenuOpen && (
                   <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111827] shadow-2xl p-3 space-y-2.5 z-50">
@@ -2087,6 +2111,17 @@ export default function App() {
                         </p>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCloudMenuOpen(false);
+                        setProfileModalOpen(true);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-sky-300 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-700 dark:text-cyan-300 transition-colors"
+                    >
+                      <UserIcon className="w-3 h-3" />
+                      Minha foto e fundo
+                    </button>
                     <div className="flex items-center gap-2 pt-1 border-t border-slate-200 dark:border-white/[0.08]">
                       <button
                         type="button"
@@ -2094,7 +2129,7 @@ export default function App() {
                         onClick={() => void handleGoogleSignIn()}
                         className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors disabled:opacity-50"
                       >
-                        <Cloud className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                        <LogIn className="w-3 h-3 text-sky-600 dark:text-sky-400" />
                         Trocar conta
                       </button>
                       <button
@@ -2111,248 +2146,6 @@ export default function App() {
                 )}
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={isDark ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
-              aria-label={isDark ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
-              aria-pressed={!isDark}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <PWAInstallButton />
-
-            <button
-              type="button"
-              disabled={
-                loading ||
-                Boolean(state?.isStudying) ||
-                (state?.watchlist.length ?? 0) === 0
-              }
-              title={
-                (state?.watchlist.length ?? 0) === 0
-                  ? 'Adicione ao menos uma criptomoeda para estudar'
-                  : 'Executar estudo completo agora'
-              }
-              onClick={() => handleRunStudy()}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 hover:from-sky-500 hover:via-cyan-500 hover:to-teal-500 text-white transition-all disabled:opacity-50 whitespace-nowrap shrink-0 shadow-sm shadow-sky-500/20"
-            >
-              {state?.isStudying ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" />
-              )}
-              {state?.isStudying ? (
-                <span>Estudando...</span>
-              ) : (
-                <>
-                  <span className="hidden sm:inline">Estudar agora</span>
-                  <span className="sm:hidden">Estudar</span>
-                </>
-              )}
-            </button>
-
-            {/* Mobile-only profile photo shortcut + Corner Navigation Menu (desktop uses LeftSidebar) */}
-            <button
-              type="button"
-              onClick={() => setProfileModalOpen(true)}
-              title="Perfil, foto e imagem de fundo"
-              aria-label="Perfil, foto e imagem de fundo"
-              className="md:hidden w-8 h-8 rounded-full overflow-hidden border border-slate-300 dark:border-white/15 bg-white dark:bg-[#111827] flex items-center justify-center shrink-0"
-            >
-              {customAvatarUrl || cloudUser?.photoURL ? (
-                <img
-                  src={customAvatarUrl || cloudUser?.photoURL || ''}
-                  alt="Perfil"
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-              )}
-            </button>
-
-            <div className="relative md:hidden" ref={navMenuRef}>
-              <button
-                type="button"
-                onClick={() => setNavMenuOpen((prev) => !prev)}
-                aria-expanded={navMenuOpen}
-                aria-label="Abrir menu de navegação"
-                className={`relative inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 ${
-                  navMenuOpen
-                    ? 'border-sky-500 bg-gradient-to-r from-sky-50 to-cyan-50 dark:from-sky-500/20 dark:to-teal-500/20 text-sky-700 dark:text-sky-200'
-                    : 'border-slate-300/90 dark:border-sky-400/20 bg-white/85 dark:bg-[#0F1B30]/85 hover:bg-slate-100 dark:hover:bg-[#13223B] text-slate-800 dark:text-slate-100'
-                }`}
-              >
-                <Menu className="w-4 h-4 text-sky-600 dark:text-cyan-300 shrink-0" />
-                <span>
-                  {activeTab === 'painel'
-                    ? 'Painel'
-                    : activeTab === 'monitor'
-                    ? 'Monitor'
-                    : activeTab === 'carteira'
-                    ? 'Carteira'
-                    : activeTab === 'historico'
-                    ? 'Histórico'
-                    : activeTab === 'ativos'
-                    ? 'Ativos'
-                    : activeTab === 'autoestudo'
-                    ? 'Autoestudo'
-                    : 'Alertas'}
-                </span>
-                {counts.unread > 0 && (
-                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md bg-gradient-to-r from-sky-600 to-cyan-600 text-white leading-none">
-                    {counts.unread}
-                  </span>
-                )}
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform ${
-                    navMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {navMenuOpen && (
-                <div className="absolute right-0 mt-2 w-64 sm:w-72 rounded-xl border border-slate-200 dark:border-sky-400/20 bg-gradient-to-b from-white to-slate-50 dark:from-[#0E182B] dark:to-[#091423] shadow-2xl p-2 z-50 space-y-1">
-                  <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Menu Principal
-                    </span>
-                    {state && (
-                      <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-semibold">
-                        USD R${' '}
-                        {state.usdBrlRate.toLocaleString('pt-BR', {
-                          minimumFractionDigits: 4,
-                          maximumFractionDigits: 4,
-                        })}
-                      </span>
-                    )}
-                  </div>
-
-                  {(
-                    [
-                      {
-                        id: 'painel',
-                        label: 'Painel',
-                        desc: 'Resumo, sinais da IA e análise técnica',
-                        icon: LayoutDashboard,
-                        badge: null,
-                      },
-                      {
-                        id: 'monitor',
-                        label: 'Monitor',
-                        desc: 'Cotações ao vivo (grande, pequeno ou lista)',
-                        icon: Activity,
-                        badge: monitorAssets.length > 0 ? String(monitorAssets.length) : null,
-                      },
-                      {
-                        id: 'carteira',
-                        label: 'Carteira',
-                        desc: 'Patrimônio, alocação e ativos',
-                        icon: Wallet,
-                        badge:
-                          (state?.portfolio.holdings.length ?? 0) > 0
-                            ? `${state?.portfolio.holdings.length} ativos`
-                            : null,
-                      },
-                      {
-                        id: 'historico',
-                        label: 'Histórico',
-                        desc: 'Compras, vendas e ganhos da carteira',
-                        icon: History,
-                        badge:
-                          (state?.portfolio.transactions.length ?? 0) > 0
-                            ? String(state?.portfolio.transactions.length)
-                            : null,
-                      },
-                      {
-                        id: 'ativos',
-                        label: 'Ativos',
-                        desc: 'Lista completa de criptos monitoradas',
-                        icon: Coins,
-                        badge:
-                          (state?.watchlist.length ?? 0) > 0
-                            ? String(state?.watchlist.length)
-                            : null,
-                      },
-                      {
-                        id: 'autoestudo',
-                        label: 'Autoestudo',
-                        desc: 'Ciclos autônomos e memória da IA',
-                        icon: BrainCircuit,
-                        badge: null,
-                      },
-                      {
-                        id: 'alertas',
-                        label: 'Alertas & Robô 24/7',
-                        desc: 'Gatilhos, Telegram, WhatsApp e Script Python',
-                        icon: Bell,
-                        badge:
-                          counts.unread > 0
-                            ? `${counts.unread} novo(s)`
-                            : (state?.triggers?.length ?? 0) > 0
-                            ? `${state?.triggers?.length} gat.`
-                            : null,
-                      },
-                    ] as const
-                  ).map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setNavMenuOpen(false);
-                        }}
-                        className={`w-full flex items-start gap-3 px-3 py-2.5 rounded-lg text-left transition-all ${
-                          isActive
-                            ? 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 text-white shadow-sm shadow-sky-500/20'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/90 dark:hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <Icon
-                          className={`w-4 h-4 mt-0.5 shrink-0 ${
-                            isActive ? 'text-white' : 'text-sky-600 dark:text-sky-400'
-                          }`}
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold truncate">
-                              {item.label}
-                            </span>
-                            {item.badge && (
-                              <span
-                                className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${
-                                  isActive
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-slate-100 dark:bg-[#0B0F17] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-white/10'
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            className={`text-[11px] truncate mt-0.5 ${
-                              isActive
-                                ? 'text-sky-100'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {item.desc}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </header>
@@ -2441,7 +2234,7 @@ export default function App() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-              Inteligência Autônoma de Criptomoedas
+              Carteira Cripto
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
               <span>
