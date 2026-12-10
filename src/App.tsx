@@ -1891,8 +1891,9 @@ export default function App() {
   }, [state]);
 
   useEffect(() => {
-    document.documentElement.dataset.mood = marketMood;
-  }, [marketMood]);
+    document.documentElement.dataset.mood =
+      activeTab === 'carteira' ? marketMood : 'neutral';
+  }, [activeTab, marketMood]);
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500">
