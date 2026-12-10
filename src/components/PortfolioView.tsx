@@ -1,7 +1,9 @@
 import {
   ArrowDownRight,
   ArrowUpRight,
+  BarChart3,
   BellRing,
+  ChevronUp,
   Download,
   Eye,
   EyeOff,
@@ -96,7 +98,39 @@ export function PortfolioView({
   const [selectedAllocCoinId, setSelectedAllocCoinId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(portfolio.name);
+  const [showHoldingsChart, setShowHoldingsChart] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('rd_crypto_show_holdings_chart_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [showPerformanceChart, setShowPerformanceChart] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('rd_crypto_show_perf_chart_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const historySectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('rd_crypto_show_holdings_chart_v1', String(showHoldingsChart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showHoldingsChart]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('rd_crypto_show_perf_chart_v1', String(showPerformanceChart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showPerformanceChart]);
 
   useEffect(() => {
     setTxCoinFilter(initialTxCoinFilter || 'ALL');
@@ -350,6 +384,17 @@ export function PortfolioView({
   }, [liveHistoryPoints]);
 
   const portfolioIsPositive = portfolio.allTimeProfitUsd >= 0;
+  const anyChartVisible = showHoldingsChart || showPerformanceChart;
+
+  function handleToggleAllCharts() {
+    if (anyChartVisible) {
+      setShowHoldingsChart(false);
+      setShowPerformanceChart(false);
+    } else {
+      setShowHoldingsChart(true);
+      setShowPerformanceChart(true);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -443,7 +488,37 @@ export function PortfolioView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {hasAnyHistory && (
+            <button
+              type="button"
+              onClick={handleToggleAllCharts}
+              title={
+                anyChartVisible
+                  ? 'Ocultar gráficos de Patrimônio e Desempenho para resumir a tela'
+                  : 'Mostrar gráficos de Patrimônio e Desempenho'
+              }
+              aria-expanded={anyChartVisible}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                anyChartVisible
+                  ? 'rd-card-ambient hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200'
+                  : 'border-sky-400/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-cyan-300'
+              }`}
+            >
+              {anyChartVisible ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  <span>Ocultar gráficos</span>
+                </>
+              ) : (
+                <>
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Mostrar gráficos</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onOpenAddTransaction()}
@@ -488,60 +563,89 @@ export function PortfolioView({
         </section>
       ) : (
         <>
-          {/* 2-Card Chart Row: Holdings (8 cols) + Performance vs BTC (4 cols) */}
-          <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            {/* Holdings Card */}
-            <div className="xl:col-span-8 rounded-xl border rd-card-ambient shadow-xs dark:shadow-[0_16px_45px_-22px_var(--mood-glow-accent)] p-5 space-y-4 transition-all">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Patrimônio</h2>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {chartMode === 'history' && (
-                    <div className="flex items-center gap-1 rounded-lg bg-slate-100/90 dark:bg-[#090E17]/90 p-0.5 border border-slate-200 dark:border-white/[0.08]">
-                      {(['24h', '7d', '30d', '90d', 'all'] as const).map((r) => (
+          {/* 2-Card Chart Row: Holdings + Performance vs BTC (collapsible individually or together) */}
+          {anyChartVisible && (
+            <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+              {/* Holdings Card */}
+              {showHoldingsChart && (
+                <div
+                  className={`${
+                    showPerformanceChart ? 'xl:col-span-8' : 'xl:col-span-12'
+                  } rounded-xl border rd-card-ambient shadow-xs dark:shadow-[0_16px_45px_-22px_var(--mood-glow-accent)] p-5 space-y-4 transition-all`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Patrimônio</h2>
+                      {!showPerformanceChart && (
                         <button
-                          key={r}
                           type="button"
-                          onClick={() => setChartRange(r)}
-                          className={`px-2.5 py-1 text-[11px] font-mono font-medium rounded-md transition-colors whitespace-nowrap ${
-                            chartRange === r
-                              ? 'bg-white text-slate-900 shadow-xs dark:shadow-none dark:bg-slate-800 dark:text-slate-100'
+                          onClick={() => setShowPerformanceChart(true)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-cyan-300 transition-colors"
+                          title="Mostrar gráfico de Desempenho"
+                        >
+                          <BarChart3 className="w-3 h-3" />
+                          <span>+ Desempenho</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {chartMode === 'history' && (
+                        <div className="flex items-center gap-1 rounded-lg bg-slate-100/90 dark:bg-[#090E17]/90 p-0.5 border border-slate-200 dark:border-white/[0.08]">
+                          {(['24h', '7d', '30d', '90d', 'all'] as const).map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setChartRange(r)}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-medium rounded-md transition-colors whitespace-nowrap ${
+                                chartRange === r
+                                  ? 'bg-white text-slate-900 shadow-xs dark:shadow-none dark:bg-slate-800 dark:text-slate-100'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                              }`}
+                            >
+                              {r === 'all' ? 'Tudo' : r.toUpperCase()}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-0.5 border border-slate-200 dark:border-white/[0.07]">
+                        <button
+                          type="button"
+                          onClick={() => setChartMode('history')}
+                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                            chartMode === 'history'
+                              ? 'bg-sky-600 text-white'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
-                          {r === 'all' ? 'Tudo' : r.toUpperCase()}
+                          Histórico
                         </button>
-                      ))}
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          onClick={() => setChartMode('allocation')}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                            chartMode === 'allocation'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <PieChart className="w-3 h-3" />
+                          Alocação
+                        </button>
+                      </div>
 
-                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-0.5 border border-slate-200 dark:border-white/[0.07]">
-                    <button
-                      type="button"
-                      onClick={() => setChartMode('history')}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                        chartMode === 'history'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Histórico
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChartMode('allocation')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                        chartMode === 'allocation'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <PieChart className="w-3 h-3" />
-                      Alocação
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowHoldingsChart(false)}
+                        title="Ocultar gráfico de Patrimônio"
+                        aria-label="Ocultar gráfico de Patrimônio"
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </div>
 
               {chartMode === 'allocation' ? (
                 <div className="min-h-[250px] flex items-center justify-center py-2">
@@ -977,23 +1081,51 @@ export function PortfolioView({
                   Histórico em processamento para os ativos da carteira.
                 </div>
               )}
-            </div>
-
-            {/* Performance vs BTC Card */}
-            <div className="xl:col-span-4 rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Desempenho</h2>
-                <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-sky-400" />
-                    Sua carteira
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-600 dark:bg-amber-400" />
-                    BTC
-                  </span>
-                </div>
               </div>
+              )}
+
+              {/* Performance vs BTC Card */}
+              {showPerformanceChart && (
+                <div
+                  className={`${
+                    showHoldingsChart ? 'xl:col-span-4' : 'xl:col-span-12'
+                  } rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-5 space-y-4 transition-all`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Desempenho</h2>
+                      {!showHoldingsChart && (
+                        <button
+                          type="button"
+                          onClick={() => setShowHoldingsChart(true)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-cyan-300 transition-colors"
+                          title="Mostrar gráfico de Patrimônio"
+                        >
+                          <BarChart3 className="w-3 h-3" />
+                          <span>+ Patrimônio</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2.5 text-[11px] text-slate-600 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-sky-400" />
+                        Sua carteira
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-600 dark:bg-amber-400" />
+                        BTC
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPerformanceChart(false)}
+                        title="Ocultar gráfico de Desempenho"
+                        aria-label="Ocultar gráfico de Desempenho"
+                        className="p-1 rounded-lg border border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
 
               {perfGeo ? (
                 <div className="space-y-2">
@@ -1109,10 +1241,12 @@ export function PortfolioView({
               ) : (
                 <div className="h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
                   Comparativo disponível após carregamento do histórico.
-                </div>
+                  </div>
+                )}
+              </div>
               )}
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* 3-Card Mood-Reactive KPI Strip mirroring Reference Screenshot */}
           <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
