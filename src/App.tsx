@@ -22,6 +22,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  User as UserIcon,
   Wallet,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ import { AssetLiveIntelligenceModal } from './components/AssetLiveIntelligenceMo
 import { AutomationSettingsPanel } from './components/AutomationSettingsPanel.tsx';
 import { CryptoLogo } from './components/CryptoLogo.tsx';
 import { GitHubActionsPythonPanel } from './components/GitHubActionsPythonPanel.tsx';
+import { LeftSidebar } from './components/LeftSidebar.tsx';
 import { MonitorView } from './components/MonitorView.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PortfolioView } from './components/PortfolioView.tsx';
@@ -222,6 +224,9 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>(getInitialNavTab);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(null);
+  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
   const [selectedCoinId, setSelectedCoinId] = useState<string>(getInitialSelectedCoinId);
   const [signalFilter, setSignalFilter] = useState<'TODOS' | SignalAction>('TODOS');
   const [tableSearch, setTableSearch] = useState('');
@@ -1895,10 +1900,93 @@ export default function App() {
       activeTab === 'carteira' ? marketMood : 'neutral';
   }, [activeTab, marketMood]);
 
+  const storageScopeId = cloudUser?.uid || 'local';
+
+  useEffect(() => {
+    try {
+      const savedAvatar =
+        localStorage.getItem(`rd_crypto_avatar_${storageScopeId}`) ||
+        localStorage.getItem('rd_crypto_avatar_local');
+      const savedBg =
+        localStorage.getItem(`rd_crypto_bg_${storageScopeId}`) ||
+        localStorage.getItem('rd_crypto_bg_local');
+      setCustomAvatarUrl(savedAvatar || null);
+      setCustomBgUrl(savedBg || null);
+    } catch {
+      setCustomAvatarUrl(null);
+      setCustomBgUrl(null);
+    }
+  }, [storageScopeId]);
+
+  const handleUpdateCustomAvatar = useCallback(
+    (dataUrl: string | null) => {
+      setCustomAvatarUrl(dataUrl);
+      try {
+        const key = `rd_crypto_avatar_${storageScopeId}`;
+        if (dataUrl) localStorage.setItem(key, dataUrl);
+        else localStorage.removeItem(key);
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [storageScopeId]
+  );
+
+  const handleUpdateCustomBg = useCallback(
+    (dataUrl: string | null) => {
+      setCustomBgUrl(dataUrl);
+      try {
+        const key = `rd_crypto_bg_${storageScopeId}`;
+        if (dataUrl) localStorage.setItem(key, dataUrl);
+        else localStorage.removeItem(key);
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [storageScopeId]
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500">
-      {/* Frosted Mood-Reactive Top Bar with Brand, Live USD/BRL Rate & Corner Navigation Menu */}
-      <header className="sticky top-0 z-40 border-b border-[var(--mood-header-border)] bg-[var(--mood-header-bg)] backdrop-blur-xl transition-colors duration-500">
+    <div className="min-h-screen flex flex-col md:pl-[86px] bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500 relative">
+      {/* Optional custom user background wallpaper behind frosted UI */}
+      {customBgUrl && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 md:left-[86px] pointer-events-none z-0 overflow-hidden"
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center scale-[1.01]"
+            style={{ backgroundImage: `url(${customBgUrl})` }}
+          />
+          <div className="absolute inset-0 bg-white/78 dark:bg-[#05070B]/80 backdrop-blur-[2px]" />
+          {activeTab === 'carteira' && marketMood === 'positive' && (
+            <div className="absolute inset-0 bg-[radial-gradient(640px_circle_at_0%_0%,rgba(16,185,129,0.42),transparent_56%)]" />
+          )}
+          {activeTab === 'carteira' && marketMood === 'negative' && (
+            <div className="absolute inset-0 bg-[radial-gradient(640px_circle_at_0%_0%,rgba(244,63,94,0.40),transparent_56%)]" />
+          )}
+        </div>
+      )}
+
+      <LeftSidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        unreadAlertsCount={counts.unread}
+        cloudUser={cloudUser}
+        authReady={authReady}
+        authBusy={authBusy}
+        onSignIn={() => void handleGoogleSignIn()}
+        onSignOut={() => void handleGoogleSignOut()}
+        avatarDataUrl={customAvatarUrl}
+        backgroundDataUrl={customBgUrl}
+        onChangeAvatar={handleUpdateCustomAvatar}
+        onChangeBackground={handleUpdateCustomBg}
+        profileOpen={profileModalOpen}
+        onSetProfileOpen={setProfileModalOpen}
+      />
+
+      {/* Frosted Mood-Reactive Top Bar with Brand, Live USD/BRL Rate & Right Controls */}
+      <header className="sticky top-0 z-30 border-b border-[var(--mood-header-border)] bg-[var(--mood-header-bg)] backdrop-blur-xl transition-colors duration-500">
         <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Brand wordmark + Live USD/BRL quote */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2057,8 +2145,27 @@ export default function App() {
               )}
             </button>
 
-            {/* Unified Corner Navigation Menu (Painel, Monitor, Carteira, Ativos, Autoestudo, Alertas) */}
-            <div className="relative" ref={navMenuRef}>
+            {/* Mobile-only profile photo shortcut + Corner Navigation Menu (desktop uses LeftSidebar) */}
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              title="Perfil, foto e imagem de fundo"
+              aria-label="Perfil, foto e imagem de fundo"
+              className="md:hidden w-8 h-8 rounded-full overflow-hidden border border-slate-300 dark:border-white/15 bg-white dark:bg-[#111827] flex items-center justify-center shrink-0"
+            >
+              {customAvatarUrl || cloudUser?.photoURL ? (
+                <img
+                  src={customAvatarUrl || cloudUser?.photoURL || ''}
+                  alt="Perfil"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              )}
+            </button>
+
+            <div className="relative md:hidden" ref={navMenuRef}>
               <button
                 type="button"
                 onClick={() => setNavMenuOpen((prev) => !prev)}
@@ -2247,7 +2354,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 overflow-x-clip">
+      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 overflow-x-clip">
         {/* Live Automatic Signal Alert Banner */}
         {liveBannerAlerts.length > 0 && (
           <div className="rounded-xl border border-sky-300 dark:border-sky-500/30 bg-white dark:bg-[#111827] shadow-xs dark:shadow-none px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -3793,7 +3900,7 @@ export default function App() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200/80 dark:border-white/[0.06] py-5 px-4 sm:px-6">
+      <footer className="relative z-10 border-t border-slate-200/80 dark:border-white/[0.06] py-5 px-4 sm:px-6">
         <div className="max-w-[1440px] mx-auto text-xs text-slate-600 dark:text-slate-500">
           <span>
             RD Crypto — Análises geradas por inteligência artificial com dados de mercado em tempo real para fins informativos e educacionais. Não constitui recomendação financeira oficial.
