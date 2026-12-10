@@ -1867,10 +1867,37 @@ export default function App() {
     );
   };
 
+  const marketMood: 'positive' | 'negative' | 'neutral' = useMemo(() => {
+    if (!state) return 'neutral';
+    const hasPortfolio =
+      state.portfolio.holdings.length > 0 || state.portfolio.transactions.length > 0;
+    if (hasPortfolio) {
+      const refProfit =
+        Math.abs(state.portfolio.allTimeProfitUsd) > 0.01
+          ? state.portfolio.allTimeProfitUsd
+          : state.portfolio.change24hPct;
+      if (refProfit > 0.001) return 'positive';
+      if (refProfit < -0.001) return 'negative';
+      return 'neutral';
+    }
+    const changes = state.watchlist
+      .map((w) => state.snapshots[w.id]?.change24hPct)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    if (changes.length === 0) return 'neutral';
+    const avg = changes.reduce((sum, v) => sum + v, 0) / changes.length;
+    if (avg > 0.15) return 'positive';
+    if (avg < -0.15) return 'negative';
+    return 'neutral';
+  }, [state]);
+
+  useEffect(() => {
+    document.documentElement.dataset.mood = marketMood;
+  }, [marketMood]);
+
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-br from-slate-50/85 via-sky-50/55 to-teal-50/45 dark:from-[#060B16]/95 dark:via-[#0B1629]/95 dark:to-[#071D2B]/95 text-slate-900 dark:text-slate-100 transition-colors">
-      {/* Clean Top Bar with Gradient Surface, Live USD/BRL Rate & Corner Navigation Menu */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-sky-400/15 bg-gradient-to-r from-white/90 via-sky-50/85 to-teal-50/80 dark:from-[#070E1C]/90 dark:via-[#0D1A30]/90 dark:to-[#081C2B]/90 backdrop-blur-xl">
+    <div className="min-h-screen flex flex-col bg-transparent text-slate-900 dark:text-slate-100 transition-colors duration-500">
+      {/* Frosted Mood-Reactive Top Bar with Brand, Live USD/BRL Rate & Corner Navigation Menu */}
+      <header className="sticky top-0 z-40 border-b border-[var(--mood-header-border)] bg-[var(--mood-header-bg)] backdrop-blur-xl transition-colors duration-500">
         <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Brand wordmark + Live USD/BRL quote */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2285,7 +2312,7 @@ export default function App() {
         {/* Workspace Context Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight bg-gradient-to-r from-slate-900 via-sky-900 to-teal-800 dark:from-white dark:via-sky-200 dark:to-teal-200 bg-clip-text text-transparent text-balance">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
               Inteligência Autônoma de Criptomoedas
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
@@ -2294,8 +2321,28 @@ export default function App() {
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
-                Próximo estudo automático: {countdownLabel}
+                Próximo estudo: {countdownLabel}
               </span>
+              {state && (state.portfolio.holdings.length > 0 || state.watchlist.length > 0) && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={`font-medium ${
+                      marketMood === 'positive'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : marketMood === 'negative'
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    {marketMood === 'positive'
+                      ? 'Mercado positivo'
+                      : marketMood === 'negative'
+                      ? 'Mercado em queda'
+                      : 'Mercado neutro'}
+                  </span>
+                </>
+              )}
               {studyStatusMsg && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -2429,7 +2476,7 @@ export default function App() {
             {/* 4-column Summary KPI Strip (only on Painel Principal) */}
             {activeTab === 'painel' && (
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-4">
+                <div className="rounded-xl border rd-card-cyan shadow-xs dark:shadow-none p-4 transition-colors">
                   <span className="block text-xs text-slate-600 dark:text-slate-400">Ativos monitorados</span>
                   <div className="mt-1.5 flex items-baseline justify-between gap-2">
                     <span className="text-2xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -2441,7 +2488,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-4">
+                <div className="rounded-xl border rd-card-positive shadow-xs dark:shadow-none p-4 transition-colors">
                   <span className="block text-xs text-slate-600 dark:text-slate-400">Sinais de compra</span>
                   <div className="mt-1.5 flex items-baseline justify-between gap-2">
                     <span className="text-2xl font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
@@ -2457,7 +2504,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-4">
+                <div className="rounded-xl border rd-card-negative shadow-xs dark:shadow-none p-4 transition-colors">
                   <span className="block text-xs text-slate-600 dark:text-slate-400">Sinais de venda</span>
                   <div className="mt-1.5 flex items-baseline justify-between gap-2">
                     <span className="text-2xl font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
@@ -2473,7 +2520,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-4">
+                <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-4 transition-colors">
                   <span className="block text-xs text-slate-600 dark:text-slate-400">
                     Precisão avaliada pela IA
                   </span>
@@ -2498,7 +2545,7 @@ export default function App() {
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
                 {/* Left 8 columns: Watchlist table + Selected Asset Detail */}
                 <div className="xl:col-span-8 space-y-6">
-                  <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
                     <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1 border border-slate-200 dark:border-white/[0.07] max-w-full overflow-x-auto">
                         {(
@@ -2836,7 +2883,7 @@ export default function App() {
 
                 {/* Right 4 columns: Automatic Suggestions Feed + Quick Study Summary */}
                 <aside className="xl:col-span-4 space-y-6">
-                  <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
                     <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex items-center justify-between gap-2">
                       <div>
                         <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -2950,7 +2997,7 @@ export default function App() {
                   </section>
 
                   {/* Compact Latest Auto-Study Cycle Summary */}
-                  <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5 space-y-3">
+                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
                         <BrainCircuit className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -3051,7 +3098,7 @@ export default function App() {
 
             {/* VIEW 2: ATIVOS (Extended Matrix) */}
             {activeTab === 'ativos' && (
-              <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+              <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -3371,7 +3418,7 @@ export default function App() {
             {/* VIEW 3: AUTOESTUDO & MEMÓRIA DA IA */}
             {activeTab === 'autoestudo' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+                <div className="lg:col-span-7 rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -3488,7 +3535,7 @@ export default function App() {
             {activeTab === 'alertas' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 rounded-lg bg-white dark:bg-[#111827] p-1 border border-slate-200 dark:border-white/[0.08] shadow-xs dark:shadow-none">
+                  <div className="flex items-center gap-1 rounded-lg rd-card-ambient p-1 border shadow-xs dark:shadow-none">
                     <button
                       type="button"
                       onClick={() => setAlertsSubTab('triggers')}
@@ -3513,7 +3560,7 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white dark:bg-[#111827] p-1 border border-slate-200 dark:border-white/[0.08] shadow-xs dark:shadow-none">
+                  <div className="flex flex-wrap items-center gap-1 rounded-lg rd-card-ambient p-1 border shadow-xs dark:shadow-none">
                     <button
                       type="button"
                       onClick={() => setRightSettingsTab('telegram')}
@@ -3579,7 +3626,7 @@ export default function App() {
                         onClearTriggers={handleClearTriggers}
                       />
                     ) : (
-                      <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+                      <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
                         <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
                           <div>
                             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">

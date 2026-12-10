@@ -318,9 +318,33 @@ export function PortfolioView({
   const focusedAllocSlice =
     allocationSlices.find((s) => s.coinId === focusedAllocCoinId) ?? null;
 
+  // Mini sparkline paths for Hero & Profit KPI cards (mirrors reference visual)
+  const miniProfitSparkPath = useMemo(() => {
+    const src =
+      liveHistoryPoints.length >= 2
+        ? liveHistoryPoints.map((p) => p.totalValueUsd)
+        : [100, 102, 99, 104, 106];
+    const min = Math.min(...src);
+    const max = Math.max(...src);
+    const span = max - min || 1;
+    const w = 96;
+    const h = 34;
+    const line = src
+      .map((v, i) => {
+        const x = (i / Math.max(1, src.length - 1)) * w;
+        const y = h - 4 - ((v - min) / span) * (h - 8);
+        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(' ');
+    const area = `${line} L ${w} ${h} L 0 ${h} Z`;
+    return { line, area, w, h };
+  }, [liveHistoryPoints]);
+
+  const portfolioIsPositive = portfolio.allTimeProfitUsd >= 0;
+
   return (
     <div className="space-y-6">
-      {/* Portfolio Header mirroring CoinMarketCap layout */}
+      {/* Portfolio Header mirroring Reference Layout */}
       <section className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -338,7 +362,7 @@ export function PortfolioView({
               <button
                 type="button"
                 onClick={() => setEditingName(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white transition-colors"
                 title="Clique para renomear a carteira"
               >
                 <span>{portfolio.name}</span>
@@ -351,24 +375,48 @@ export function PortfolioView({
             <span className="text-xs text-slate-600 dark:text-slate-400">Carteira principal</span>
           </div>
 
-          <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3">
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5">
+            <span className="text-3xl sm:text-4xl font-mono font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
               {maskValue(formatCurrencyValue(portfolio.totalValueUsd, currency, usdBrlRate))}
             </span>
             <span
-              className={`inline-flex items-center gap-1 text-sm font-mono font-semibold tabular-nums ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs sm:text-sm font-mono font-semibold tabular-nums border ${
                 portfolio.change24hPct >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-rose-700 dark:text-rose-400'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/15 border-rose-500/30 text-rose-700 dark:text-rose-300'
               }`}
             >
               {portfolio.change24hPct >= 0 ? (
-                <ArrowUpRight className="w-4 h-4" />
+                <ArrowUpRight className="w-3.5 h-3.5" />
               ) : (
-                <ArrowDownRight className="w-4 h-4" />
+                <ArrowDownRight className="w-3.5 h-3.5" />
               )}
               {formatPercent(portfolio.change24hPct)} (24h)
             </span>
+
+            {/* Mini Hero Sparkline next to 24h Badge */}
+            {hasAnyHistory && (
+              <svg
+                viewBox={`0 0 ${miniProfitSparkPath.w} ${miniProfitSparkPath.h}`}
+                className="hidden sm:block w-20 h-7 overflow-visible"
+                aria-hidden="true"
+              >
+                <path
+                  d={miniProfitSparkPath.line}
+                  fill="none"
+                  stroke={portfolio.change24hPct >= 0 ? '#10B981' : '#F43F5E'}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{
+                    filter: `drop-shadow(0 0 6px ${
+                      portfolio.change24hPct >= 0 ? 'rgba(16,185,129,0.55)' : 'rgba(244,63,94,0.55)'
+                    })`,
+                  }}
+                />
+              </svg>
+            )}
+
             <button
               type="button"
               onClick={() => setHideBalances((v) => !v)}
@@ -388,7 +436,7 @@ export function PortfolioView({
           <button
             type="button"
             onClick={() => onOpenAddTransaction()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-400 hover:via-cyan-400 hover:to-teal-400 text-white transition-all shadow-md shadow-cyan-500/20 whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             Adicionar transação
@@ -398,7 +446,7 @@ export function PortfolioView({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border rd-card-ambient hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Exportar
@@ -408,7 +456,7 @@ export function PortfolioView({
       </section>
 
       {!hasAnyHistory ? (
-        <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-10 text-center space-y-4">
+        <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-10 text-center space-y-4">
           <Wallet className="w-8 h-8 text-sky-600 dark:text-sky-400 mx-auto" />
           <div className="max-w-md mx-auto space-y-1.5">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -421,7 +469,7 @@ export function PortfolioView({
           <button
             type="button"
             onClick={() => onOpenAddTransaction()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white transition-all shadow-md shadow-cyan-500/20"
           >
             <Plus className="w-4 h-4" />
             Adicionar primeira transação
@@ -432,13 +480,13 @@ export function PortfolioView({
           {/* 2-Card Chart Row: Holdings (8 cols) + Performance vs BTC (4 cols) */}
           <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Holdings Card */}
-            <div className="xl:col-span-8 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5 space-y-4">
+            <div className="xl:col-span-8 rounded-xl border rd-card-ambient shadow-xs dark:shadow-[0_16px_45px_-22px_var(--mood-glow-accent)] p-5 space-y-4 transition-all">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Patrimônio</h2>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {chartMode === 'history' && (
-                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-0.5 border border-slate-200 dark:border-white/[0.07]">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100/90 dark:bg-[#090E17]/90 p-0.5 border border-slate-200 dark:border-white/[0.08]">
                       {(['24h', '7d', '30d', '90d', 'all'] as const).map((r) => (
                         <button
                           key={r}
@@ -683,7 +731,7 @@ export function PortfolioView({
                     </span>
                   </div>
 
-                  <div className="relative h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
+                  <div className="relative h-[250px] rounded-lg border border-slate-200/80 dark:border-white/[0.07] bg-slate-50/70 dark:bg-[#080C14]/85 overflow-hidden">
                     <svg
                       viewBox={`0 0 ${holdingsGeo.w} ${holdingsGeo.h}`}
                       className="w-full h-full select-none touch-pan-y"
@@ -725,12 +773,12 @@ export function PortfolioView({
                         <linearGradient id="portfolioArea" x1="0" y1="0" x2="0" y2="1">
                           <stop
                             offset="0%"
-                            stopColor={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
-                            stopOpacity="0.26"
+                            stopColor={portfolioIsPositive ? '#10B981' : '#F43F5E'}
+                            stopOpacity="0.34"
                           />
                           <stop
                             offset="100%"
-                            stopColor={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
+                            stopColor={portfolioIsPositive ? '#10B981' : '#F43F5E'}
                             stopOpacity="0"
                           />
                         </linearGradient>
@@ -804,9 +852,14 @@ export function PortfolioView({
                       <path
                         d={holdingsGeo.linePath}
                         fill="none"
-                        stroke={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
-                        strokeWidth="2.2"
+                        stroke={portfolioIsPositive ? '#10B981' : '#F43F5E'}
+                        strokeWidth="2.3"
                         strokeLinejoin="round"
+                        style={{
+                          filter: `drop-shadow(0 0 6px ${
+                            portfolioIsPositive ? 'rgba(16,185,129,0.42)' : 'rgba(244,63,94,0.42)'
+                          })`,
+                        }}
                       />
 
                       {hoverIdx !== null && liveHistoryPoints[hoverIdx] && (
@@ -831,7 +884,7 @@ export function PortfolioView({
                             cx={holdingsGeo.toX(hoverIdx)}
                             cy={holdingsGeo.toY(liveHistoryPoints[hoverIdx].totalValueUsd)}
                             r="5"
-                            fill={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
+                            fill={portfolioIsPositive ? '#10B981' : '#F43F5E'}
                             stroke="var(--chart-dot-stroke)"
                             strokeWidth="2"
                           />
@@ -847,7 +900,7 @@ export function PortfolioView({
                         const xPct = (holdingsGeo.toX(hoverIdx) / holdingsGeo.w) * 100;
                         const yPct = (holdingsGeo.toY(pt.totalValueUsd) / holdingsGeo.h) * 100;
                         const placeLeft = xPct > 54;
-                        const dotColor = holdingsGeo.isPositive ? '#16C784' : '#EA3943';
+                        const dotColor = pt.profitPct >= 0 ? '#10B981' : '#F43F5E';
                         return (
                           <div
                             className="pointer-events-none absolute z-20 rounded-xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#19202E]/95 shadow-xl backdrop-blur-md px-3.5 py-2.5 text-xs min-w-[205px]"
@@ -916,7 +969,7 @@ export function PortfolioView({
             </div>
 
             {/* Performance vs BTC Card */}
-            <div className="xl:col-span-4 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5 space-y-4">
+            <div className="xl:col-span-4 rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Desempenho</h2>
                 <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
@@ -952,7 +1005,7 @@ export function PortfolioView({
                     </span>
                   </div>
 
-                  <div className="relative h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
+                  <div className="relative h-[250px] rounded-lg border border-slate-200/80 dark:border-white/[0.07] bg-slate-50/70 dark:bg-[#080C14]/85 overflow-hidden">
                     <svg
                       viewBox={`0 0 ${perfGeo.w} ${perfGeo.h}`}
                       className="w-full h-full select-none touch-pan-y"
@@ -1050,47 +1103,105 @@ export function PortfolioView({
             </div>
           </section>
 
-          {/* 3-Card KPI Strip mirroring All-time profit | Cost Basis | Best & Worst Performer */}
+          {/* 3-Card Mood-Reactive KPI Strip mirroring Reference Screenshot */}
           <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5">
-              <span className="block text-xs text-slate-600 dark:text-slate-400">Lucro total acumulado</span>
-              <div
-                className={`mt-2 text-2xl font-mono font-bold tabular-nums ${
-                  portfolio.allTimeProfitUsd >= 0
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-rose-700 dark:text-rose-400'
-                }`}
-              >
-                {maskValue(
-                  formatSignedCurrency(portfolio.allTimeProfitUsd, currency, usdBrlRate)
-                )}
-              </div>
-              <span
-                className={`mt-1 inline-block text-xs font-mono tabular-nums ${
-                  portfolio.allTimeProfitPct >= 0
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-rose-700 dark:text-rose-400'
-                }`}
-              >
-                {formatPercent(portfolio.allTimeProfitPct)}
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5">
-              <span className="block text-xs text-slate-600 dark:text-slate-400">
-                Custo base investido
-              </span>
-              <div className="mt-2 text-2xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                {maskValue(formatCurrencyValue(portfolio.totalCostBasisUsd, currency, usdBrlRate))}
-              </div>
-              <span className="mt-1 inline-block text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                {portfolio.transactions.length} transações registradas
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none p-5 grid grid-cols-2 gap-4">
+            {/* Card 1: Total Profit / Loss with ambient crimson/emerald reflection + sparkline */}
+            <div
+              className={`rounded-xl border shadow-xs dark:shadow-none p-5 flex items-center justify-between gap-4 transition-all ${
+                portfolioIsPositive ? 'rd-card-positive' : 'rd-card-negative'
+              }`}
+            >
               <div className="min-w-0">
-                <span className="block text-xs text-slate-600 dark:text-slate-400">Melhor desempenho</span>
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
+                  Lucro total acumulado
+                </span>
+                <div
+                  className={`mt-2 text-2xl font-mono font-bold tabular-nums ${
+                    portfolioIsPositive
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {maskValue(
+                    formatSignedCurrency(portfolio.allTimeProfitUsd, currency, usdBrlRate)
+                  )}
+                </div>
+                <span
+                  className={`mt-1 inline-block text-xs font-mono font-semibold tabular-nums ${
+                    portfolio.allTimeProfitPct >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {formatPercent(portfolio.allTimeProfitPct)}
+                </span>
+              </div>
+
+              <svg
+                viewBox={`0 0 ${miniProfitSparkPath.w} ${miniProfitSparkPath.h}`}
+                className="w-24 h-11 shrink-0 overflow-visible"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="kpiProfitSparkArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="0%"
+                      stopColor={portfolioIsPositive ? '#10B981' : '#F43F5E'}
+                      stopOpacity="0.32"
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={portfolioIsPositive ? '#10B981' : '#F43F5E'}
+                      stopOpacity="0"
+                    />
+                  </linearGradient>
+                </defs>
+                <path d={miniProfitSparkPath.area} fill="url(#kpiProfitSparkArea)" />
+                <path
+                  d={miniProfitSparkPath.line}
+                  fill="none"
+                  stroke={portfolioIsPositive ? '#10B981' : '#F43F5E'}
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+
+            {/* Card 2: Cost Basis with cyan reflection & accent bar */}
+            <div className="rounded-xl border rd-card-cyan shadow-xs dark:shadow-none p-5 flex items-center justify-between gap-4 transition-all">
+              <div className="min-w-0">
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
+                  Custo base investido
+                </span>
+                <div className="mt-2 text-2xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                  {maskValue(formatCurrencyValue(portfolio.totalCostBasisUsd, currency, usdBrlRate))}
+                </div>
+                <span className="mt-1 inline-block text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                  {portfolio.transactions.length} transações registradas
+                </span>
+              </div>
+
+              <div
+                className="hidden sm:flex w-20 h-9 rounded-md border border-sky-400/20 bg-sky-500/[0.07] items-center px-2 shrink-0"
+                aria-hidden="true"
+              >
+                <div className="w-full h-0.5 rounded-full bg-gradient-to-r from-sky-400/60 via-cyan-300 to-teal-300 shadow-[0_0_8px_rgba(56,189,248,0.8)]" />
+              </div>
+            </div>
+
+            {/* Card 3: Split Best & Worst Performer with dual emerald / crimson reflection washes */}
+            <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden grid grid-cols-2">
+              <div
+                className={`p-5 min-w-0 transition-colors ${
+                  (portfolio.bestPerformer?.totalPnlUsd ?? 0) >= 0
+                    ? 'bg-gradient-to-br from-emerald-500/[0.14] via-emerald-500/[0.04] to-transparent'
+                    : 'bg-gradient-to-br from-rose-500/[0.14] via-rose-500/[0.04] to-transparent'
+                }`}
+              >
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
+                  Melhor desempenho
+                </span>
                 {portfolio.bestPerformer ? (
                   <button
                     type="button"
@@ -1103,10 +1214,10 @@ export function PortfolioView({
                           })
                         : onSelectAssetForAI(portfolio.bestPerformer!.coinId)
                     }
-                    className="mt-2 space-y-0.5 text-left group w-full"
+                    className="mt-2 space-y-1 text-left group w-full"
                     title={`Abrir gráfico ao vivo, histórico e notícias de ${portfolio.bestPerformer.name}`}
                   >
-                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
+                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
                       <CryptoLogo
                         symbol={portfolio.bestPerformer.symbol}
                         coinId={portfolio.bestPerformer.coinId}
@@ -1116,7 +1227,7 @@ export function PortfolioView({
                       {portfolio.bestPerformer.symbol}
                     </div>
                     <div
-                      className={`text-xs font-mono tabular-nums ${
+                      className={`text-xs font-mono font-semibold tabular-nums ${
                         portfolio.bestPerformer.totalPnlUsd >= 0
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : 'text-rose-700 dark:text-rose-400'
@@ -1137,8 +1248,16 @@ export function PortfolioView({
                 )}
               </div>
 
-              <div className="min-w-0 border-l border-slate-200 dark:border-white/[0.07] pl-4">
-                <span className="block text-xs text-slate-600 dark:text-slate-400">Pior desempenho</span>
+              <div
+                className={`p-5 min-w-0 border-l border-slate-200/80 dark:border-white/[0.08] transition-colors ${
+                  (portfolio.worstPerformer?.totalPnlUsd ?? -1) < 0
+                    ? 'bg-gradient-to-br from-rose-500/[0.15] via-rose-500/[0.05] to-transparent'
+                    : 'bg-gradient-to-br from-emerald-500/[0.12] via-emerald-500/[0.04] to-transparent'
+                }`}
+              >
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
+                  Pior desempenho
+                </span>
                 {portfolio.worstPerformer ? (
                   <button
                     type="button"
@@ -1151,10 +1270,10 @@ export function PortfolioView({
                           })
                         : onSelectAssetForAI(portfolio.worstPerformer!.coinId)
                     }
-                    className="mt-2 space-y-0.5 text-left group w-full"
+                    className="mt-2 space-y-1 text-left group w-full"
                     title={`Abrir gráfico ao vivo, histórico e notícias de ${portfolio.worstPerformer.name}`}
                   >
-                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
+                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
                       <CryptoLogo
                         symbol={portfolio.worstPerformer.symbol}
                         coinId={portfolio.worstPerformer.coinId}
@@ -1164,7 +1283,7 @@ export function PortfolioView({
                       {portfolio.worstPerformer.symbol}
                     </div>
                     <div
-                      className={`text-xs font-mono tabular-nums ${
+                      className={`text-xs font-mono font-semibold tabular-nums ${
                         portfolio.worstPerformer.totalPnlUsd >= 0
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : 'text-rose-700 dark:text-rose-400'
@@ -1189,13 +1308,13 @@ export function PortfolioView({
 
           {/* View Mode Selector: Tudo (Ativos + Histórico) | Apenas Ativos | Apenas Histórico */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-white dark:bg-[#111827] p-1 border border-slate-200 dark:border-white/[0.08] shadow-xs dark:shadow-none">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border rd-card-ambient p-1 shadow-xs dark:shadow-none">
               <button
                 type="button"
                 onClick={() => setSubTab('all')}
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                   subTab === 'all'
-                    ? 'bg-sky-600 text-white'
+                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
@@ -1206,7 +1325,7 @@ export function PortfolioView({
                 onClick={() => setSubTab('assets')}
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                   subTab === 'assets'
-                    ? 'bg-sky-600 text-white'
+                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
@@ -1217,7 +1336,7 @@ export function PortfolioView({
                 onClick={() => setSubTab('transactions')}
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                   subTab === 'transactions'
-                    ? 'bg-sky-600 text-white'
+                    ? 'bg-slate-200 text-slate-900 dark:bg-white/15 dark:text-white'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
@@ -1228,7 +1347,7 @@ export function PortfolioView({
             <button
               type="button"
               onClick={() => onOpenAddTransaction()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap shrink-0 shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-400 hover:via-cyan-400 hover:to-teal-400 text-white transition-all whitespace-nowrap shrink-0 shadow-md shadow-cyan-500/20"
             >
               <Plus className="w-3.5 h-3.5" />
               Registrar compra / ativo
@@ -1237,7 +1356,7 @@ export function PortfolioView({
 
           {/* SECTION 1: ATIVOS NA CARTEIRA */}
           {(subTab === 'all' || subTab === 'assets') && (
-            <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+            <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -1656,7 +1775,7 @@ export function PortfolioView({
           {(subTab === 'all' || subTab === 'transactions') && (
             <section
               ref={historySectionRef}
-              className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden"
+              className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden"
             >
               <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">

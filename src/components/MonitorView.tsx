@@ -303,7 +303,7 @@ export function MonitorView({
           <div
             role="group"
             aria-label="Modo de visualização do monitor"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1 border border-slate-200 dark:border-white/[0.08]"
+            className="inline-flex items-center gap-1 rounded-lg rd-card-ambient p-1 border"
           >
             {(
               [
@@ -408,7 +408,7 @@ export function MonitorView({
 
       {/* Empty state */}
       {orderedAssets.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] p-12 text-center space-y-3">
+        <div className="rounded-xl border rd-card-ambient p-12 text-center space-y-3">
           <Coins className="w-8 h-8 text-amber-500 dark:text-amber-400 mx-auto opacity-80" />
           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Nenhuma criptomoeda no monitor ainda
@@ -428,7 +428,7 @@ export function MonitorView({
         </div>
       ) : layoutMode === 'list' ? (
         /* Compact List View */
-        <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden divide-y divide-slate-200 dark:divide-white/[0.06]">
+        <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden divide-y divide-slate-200 dark:divide-white/[0.06]">
           {orderedAssets.map((asset, index) => {
             const snap = snapshots[asset.id];
             const overrideUsd = customPricesUsd[asset.id];
@@ -628,14 +628,16 @@ export function MonitorView({
             return (
               <article
                 key={asset.id}
-                className={`group relative rounded-xl border bg-white dark:bg-[#111827] shadow-xs dark:shadow-none flex flex-col justify-between transition-colors ${
+                className={`group relative rounded-xl border shadow-xs dark:shadow-none flex flex-col justify-between transition-all backdrop-blur-md ${
+                  isPositive ? 'rd-card-positive' : 'rd-card-negative'
+                } ${
                   isSmall ? 'p-3 gap-2.5' : 'p-5 gap-4'
                 } ${
                   flashDir === 'up'
-                    ? 'border-emerald-400 dark:border-emerald-500/50'
+                    ? '!border-emerald-400 dark:!border-emerald-400/70'
                     : flashDir === 'down'
-                    ? 'border-rose-400 dark:border-rose-500/50'
-                    : 'border-slate-200 dark:border-white/[0.08] hover:border-sky-400/50 dark:hover:border-sky-500/30'
+                    ? '!border-rose-400 dark:!border-rose-400/70'
+                    : 'hover:border-sky-400/50 dark:hover:border-sky-400/40'
                 }`}
               >
                 {/* Top Rank Tag (#1, #2, ...) + Reorder controls when editing */}

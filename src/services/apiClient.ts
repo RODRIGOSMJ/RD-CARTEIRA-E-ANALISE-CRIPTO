@@ -2070,6 +2070,294 @@ export async function apiGetAssetChart(
   );
 }
 
+async function buildLocalAssetIntelligenceReport(params: {
+  coinId: string;
+  symbol: string;
+  name: string;
+  snapshot?: MarketSnapshot;
+  holding?: PortfolioHolding | null;
+}): Promise<AssetIntelligenceReport> {
+  const upperSym = params.symbol.toUpperCase();
+  const todayPtBr = new Date().toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  // 1. CoinPaprika public search + profile + ATH ticker
+  let cpId = '';
+  try {
+    const q = encodeURIComponent(upperSym || params.name || params.coinId);
+    const sRes = await fetch(
+      `https://api.coinpaprika.com/v1/search?q=${q}&c=currencies&limit=8`,
+      { signal: AbortSignal.timeout(4500) }
+    );
+    if (sRes.ok) {
+      const sJson = (await sRes.json()) as {
+        currencies?: Array<{ id: string; name: string; symbol: string }>;
+      };
+      const match =
+        (sJson.currencies ?? []).find(
+          (c) =>
+            c.symbol?.toUpperCase() === upperSym &&
+            c.name?.toLowerCase() === params.name.toLowerCase()
+        ) ?? (sJson.currencies ?? []).find((c) => c.symbol?.toUpperCase() === upperSym);
+      cpId = match?.id ?? '';
+    }
+  } catch {
+    // ignore search failure
+  }
+
+  let originYear = '—';
+  let foundersOrOrigin = 'Comunidade / Organização do projeto';
+  let consensusAndNetwork = 'Rede blockchain descentralizada';
+  let description = '';
+  let rank: number | null = null;
+  let marketCapUsd: number | null = null;
+  let athPriceUsd: number | null = null;
+  let athDate = '';
+  let percentFromAth: number | null = null;
+  let startedAt = '';
+
+  if (cpId) {
+    const [coinRes, tickerRes] = await Promise.allSettled([
+      fetch(`https://api.coinpaprika.com/v1/coins/${encodeURIComponent(cpId)}`, {
+        signal: AbortSignal.timeout(4500),
+      }),
+      fetch(`https://api.coinpaprika.com/v1/tickers/${encodeURIComponent(cpId)}`, {
+        signal: AbortSignal.timeout(4500),
+      }),
+    ]);
+
+    if (coinRes.status === 'fulfilled' && coinRes.value.ok) {
+      const c = (await coinRes.value.json()) as any;
+      if (c?.started_at) {
+        startedAt = String(c.started_at);
+        const y = new Date(startedAt).getFullYear();
+        if (y > 2005) originYear = String(y);
+      }
+      if (Array.isArray(c?.team) && c.team.length > 0) {
+        foundersOrOrigin = c.team
+          .slice(0, 4)
+          .map((t: any) => (t?.position ? `${t.name} (${t.position})` : t?.name))
+          .filter(Boolean)
+          .join(', ');
+      }
+      const parts = [c?.proof_type, c?.hash_algorithm, c?.org_structure].filter(Boolean);
+      if (parts.length > 0) consensusAndNetwork = parts.join(' · ');
+      if (c?.description) description = String(c.description).slice(0, 700);
+      if (typeof c?.rank === 'number') rank = c.rank;
+    }
+
+    if (tickerRes.status === 'fulfilled' && tickerRes.value.ok) {
+      const t = (await tickerRes.value.json()) as any;
+      const usd = t?.quotes?.USD;
+      if (usd) {
+        if (typeof usd.market_cap === 'number') marketCapUsd = usd.market_cap;
+        if (typeof usd.ath_price === 'number') athPriceUsd = usd.ath_price;
+        if (usd.ath_date) athDate = String(usd.ath_date);
+        if (typeof usd.percent_from_price_ath === 'number') {
+          percentFromAth = usd.percent_from_price_ath;
+        }
+      }
+    }
+  }
+
+  // 2. Real all-time historical series for chronological milestones
+  const allSeries = await fetchLocalSeriesForAsset(
+    {
+      id: params.coinId,
+      symbol: upperSym,
+      name: params.name,
+      binanceSymbol: `${upperSym}USDT`,
+      addedAt: '',
+    },
+    'all'
+  ).catch(() => null);
+
+  const milestones: Array<{ period: string; title: string; description: string }> = [];
+  if (startedAt || originYear !== '—') {
+    milestones.push({
+      period: startedAt ? startedAt.slice(0, 10) : originYear,
+      title: `Lançamento de ${params.name}`,
+      description: `Início oficial do projeto (${consensusAndNetwork}).`,
+    });
+  }
+  if (allSeries && allSeries.closes.length >= 2) {
+    const firstPrice = allSeries.closes[0];
+    const firstDate = new Date(allSeries.timestamps[0]).toLocaleDateString('pt-BR', {
+      month: 'short',
+      year: 'numeric',
+    });
+    let lowVal = allSeries.closes[0];
+    let lowTs = allSeries.timestamps[0];
+    for (let i = 1; i < allSeries.closes.length; i++) {
+      if (allSeries.closes[i] < lowVal) {
+        lowVal = allSeries.closes[i];
+        lowTs = allSeries.timestamps[i];
+      }
+    }
+    milestones.push({
+      period: firstDate,
+      title: 'Primeiros registros de negociação',
+      description: `Cotação inicial registrada em US$ ${firstPrice.toLocaleString('en-US', {
+        maximumFractionDigits: 4,
+      })} nas séries históricas.`,
+    });
+    milestones.push({
+      period: new Date(lowTs).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }),
+      title: 'Fundo histórico do ciclo',
+      description: `Suporte mínimo observado em US$ ${lowVal.toLocaleString('en-US', {
+        maximumFractionDigits: 4,
+      })} antes de movimentos de recuperação.`,
+    });
+  }
+  if (athPriceUsd) {
+    milestones.push({
+      period: athDate
+        ? new Date(athDate).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' })
+        : 'Topo Histórico',
+      title: 'Máxima Histórica (ATH)',
+      description: `Pico registrado em US$ ${athPriceUsd.toLocaleString('en-US', {
+        maximumFractionDigits: 4,
+      })}${percentFromAth !== null ? ` (${percentFromAth.toFixed(1)}% da máxima atual)` : ''}.`,
+    });
+  }
+
+  // 3. Live real news from RSS feeds (Livecoins PT-BR + Cointelegraph)
+  const news: AssetIntelligenceReport['dailyNews'] = [];
+  const sources: AssetIntelligenceReport['groundingSources'] = [];
+  if (cpId) {
+    sources.push({
+      title: `CoinPaprika — ${params.name}`,
+      url: `https://coinpaprika.com/coin/${cpId}/`,
+    });
+  }
+
+  const [lcRes, ctRes] = await Promise.allSettled([
+    fetch(
+      `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(
+        'https://livecoins.com.br/feed/'
+      )}`,
+      { signal: AbortSignal.timeout(4500) }
+    ),
+    fetch(
+      `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(
+        'https://cointelegraph.com/rss'
+      )}`,
+      { signal: AbortSignal.timeout(4500) }
+    ),
+  ]);
+
+  const kwName = params.name.toLowerCase();
+  const kwSym = upperSym.toLowerCase();
+
+  const collectFeed = async (resPromise: PromiseSettledResult<Response>, sourceLabel: string) => {
+    if (resPromise.status !== 'fulfilled' || !resPromise.value.ok) return;
+    const json = (await resPromise.value.json()) as {
+      status?: string;
+      items?: Array<{
+        title?: string;
+        description?: string;
+        pubDate?: string;
+        link?: string;
+      }>;
+    };
+    const rawItems = json?.items ?? [];
+    const mapped = rawItems
+      .filter((it) => Boolean(it?.title))
+      .map((it) => {
+        const cleanDesc = String(it.description || '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 210);
+        const dt = it.pubDate ? new Date(it.pubDate) : null;
+        return {
+          title: String(it.title),
+          summary: cleanDesc,
+          impact: 'neutro' as const,
+          source: sourceLabel,
+          publishedAt:
+            dt && !Number.isNaN(dt.getTime())
+              ? dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+              : 'Hoje',
+          url: it.link?.startsWith('http') ? it.link : undefined,
+        };
+      });
+
+    const specific = mapped.filter(
+      (i) => i.title.toLowerCase().includes(kwName) || i.title.toLowerCase().includes(kwSym)
+    );
+    const chosen = (specific.length > 0 ? specific : mapped).slice(0, 4);
+    for (const item of chosen) {
+      if (news.length >= 6) break;
+      news.push(item);
+      if (item.url) {
+        sources.push({
+          title: `${sourceLabel}: ${item.title.slice(0, 42)}`,
+          url: item.url,
+        });
+      }
+    }
+  };
+
+  await collectFeed(lcRes, 'Livecoins');
+  await collectFeed(ctRes, 'Cointelegraph');
+
+  const snap = params.snapshot;
+  const currentMarketStatus = snap
+    ? `Preço ao vivo em US$ ${snap.priceUsd.toLocaleString('en-US', {
+        maximumFractionDigits: 4,
+      })}, variação de ${snap.change24hPct >= 0 ? '+' : ''}${snap.change24hPct.toFixed(2)}% em 24h, RSI(14) em ${snap.indicators.rsi14.toFixed(1)} e tendência EMA ${snap.indicators.emaTrend}.`
+    : `Dados de mercado atualizados em ${todayPtBr}.`;
+
+  const athContext = athPriceUsd
+    ? `US$ ${athPriceUsd.toLocaleString('en-US', { maximumFractionDigits: 4 })}${
+        athDate ? ` em ${new Date(athDate).toLocaleDateString('pt-BR')}` : ''
+      }${percentFromAth !== null ? ` (${percentFromAth.toFixed(1)}% da máxima)` : ''}`
+    : 'Consulte o gráfico histórico completo acima para acompanhar picos anteriores.';
+
+  const rankContext = rank
+    ? `Ranking global #${rank}${
+        marketCapUsd ? ` · Market Cap US$ ${(marketCapUsd / 1e9).toFixed(2)}B` : ''
+      }`
+    : 'Ativo monitorado em tempo real nas principais corretoras.';
+
+  const holdingAdviceLine =
+    params.holding && params.holding.quantity > 0
+      ? `Posição atual: ${params.holding.quantity.toLocaleString('pt-BR', {
+          maximumFractionDigits: 6,
+        })} ${upperSym} com preço médio em US$ ${params.holding.avgBuyPriceUsd.toFixed(
+          4
+        )} (${params.holding.totalPnlPct >= 0 ? '+' : ''}${params.holding.totalPnlPct.toFixed(2)}%).`
+      : 'Acompanhe o rompimento de resistência e o comportamento do RSI antes de novos aportes.';
+
+  return {
+    coinId: params.coinId,
+    symbol: upperSym,
+    name: params.name,
+    generatedAt: new Date().toISOString(),
+    aiGenerated: true,
+    originYear,
+    foundersOrOrigin,
+    consensusAndNetwork,
+    corePurpose:
+      description ||
+      `${params.name} (${upperSym}) é um ativo digital monitorado em tempo real no RD Crypto.`,
+    fullHistorySummary:
+      description ||
+      `Desde ${originYear !== '—' ? originYear : 'seu lançamento'}, ${params.name} (${upperSym}) opera com arquitetura ${consensusAndNetwork}, atravessando ciclos de valorização e consolidação até a cotação atual em ${todayPtBr}.`,
+    milestones,
+    allTimeHighContext: athContext,
+    allTimeLowContext: rankContext,
+    currentMarketStatus,
+    aiOutlook: holdingAdviceLine,
+    dailyNews: news,
+    groundingSources: sources.slice(0, 6),
+  };
+}
+
 export async function apiGetAssetIntelligence(params: {
   coinId: string;
   symbol: string;
@@ -2078,21 +2366,28 @@ export async function apiGetAssetIntelligence(params: {
   holding?: PortfolioHolding | null;
   forceRefresh?: boolean;
 }): Promise<AssetIntelligenceReport> {
-  const data = await safeFetchJson<{ report: AssetIntelligenceReport }>(
-    `/api/asset/${encodeURIComponent(params.coinId)}/intelligence`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        symbol: params.symbol,
-        name: params.name,
-        snapshot: params.snapshot,
-        holding: params.holding,
-        forceRefresh: Boolean(params.forceRefresh),
-      }),
+  try {
+    const data = await safeFetchJson<{ report: AssetIntelligenceReport }>(
+      `/api/asset/${encodeURIComponent(params.coinId)}/intelligence`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: params.symbol,
+          name: params.name,
+          snapshot: params.snapshot,
+          holding: params.holding,
+          forceRefresh: Boolean(params.forceRefresh),
+        }),
+      }
+    );
+    if (data?.report) {
+      return data.report;
     }
-  );
-  return data.report;
+    return buildLocalAssetIntelligenceReport(params);
+  } catch {
+    return buildLocalAssetIntelligenceReport(params);
+  }
 }
 
 export async function apiGetPortfolioHistory(

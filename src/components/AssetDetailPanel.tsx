@@ -64,7 +64,7 @@ export function AssetDetailPanel({
       : 'Risco moderado';
 
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-xs dark:shadow-none overflow-hidden">
+    <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
       {/* Asset header */}
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-white/[0.07]">
         <div className="space-y-1 min-w-0">
