@@ -1,4 +1,4 @@
-import type { ChartPoint, MarketSnapshot, WatchlistAsset } from '../src/types/crypto.ts';
+import type { AssetChartRange, ChartPoint, MarketSnapshot, WatchlistAsset } from '../src/types/crypto.ts';
 import {
   calculateBollingerArray,
   calculateEMAArray,
@@ -282,25 +282,33 @@ async function fetchCryptoComparePrice(symbol: string): Promise<number | null> {
 
 async function fetchCryptoCompareSeries(
   symbol: string,
-  limit = 168
+  limit = 168,
+  mode: 'hour' | 'day' | 'allDay' = 'hour'
 ): Promise<CachedSeries | null> {
   try {
-    const res = await fetch(
-      `https://min-api.cryptocompare.com/data/v2/histohour?fsym=${encodeURIComponent(
-        symbol.toUpperCase()
-      )}&tsym=USD&limit=${limit}`,
-      { signal: AbortSignal.timeout(6000) }
-    );
+    const endpoint =
+      mode === 'hour'
+        ? `https://min-api.cryptocompare.com/data/v2/histohour?fsym=${encodeURIComponent(
+            symbol.toUpperCase()
+          )}&tsym=USD&limit=${limit}`
+        : mode === 'allDay'
+        ? `https://min-api.cryptocompare.com/data/v2/histoday?fsym=${encodeURIComponent(
+            symbol.toUpperCase()
+          )}&tsym=USD&allData=true`
+        : `https://min-api.cryptocompare.com/data/v2/histoday?fsym=${encodeURIComponent(
+            symbol.toUpperCase()
+          )}&tsym=USD&limit=${limit}`;
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(7000) });
     if (!res.ok) return null;
     const json = (await res.json()) as {
       Data?: { Data?: Array<{ time: number; close: number; volumeto: number }> };
     };
-    const rows = json?.Data?.Data;
-    if (!Array.isArray(rows) || rows.length < 10) return null;
+    const rows = (json?.Data?.Data ?? []).filter((r) => Number.isFinite(r.close) && r.close > 0);
+    if (rows.length < 10) return null;
     return {
       timestamps: rows.map((r) => r.time * 1000),
       closes: rows.map((r) => r.close),
-      volumes: rows.map((r) => r.volumeto),
+      volumes: rows.map((r) => r.volumeto ?? 0),
       fetchedAt: Date.now(),
     };
   } catch {
@@ -308,20 +316,38 @@ async function fetchCryptoCompareSeries(
   }
 }
 
+function downsampleSeries(series: CachedSeries, maxPoints = 360): CachedSeries {
+  if (series.closes.length <= maxPoints) return series;
+  const step = (series.closes.length - 1) / (maxPoints - 1);
+  const timestamps: number[] = [];
+  const closes: number[] = [];
+  const volumes: number[] = [];
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = i === maxPoints - 1 ? series.closes.length - 1 : Math.round(i * step);
+    timestamps.push(series.timestamps[idx]);
+    closes.push(series.closes[idx]);
+    volumes.push(series.volumes[idx] ?? 0);
+  }
+  return { timestamps, closes, volumes, fetchedAt: series.fetchedAt };
+}
+
 export async function getSeriesForAsset(
   asset: WatchlistAsset,
-  range: '24h' | '7d' | '30d' | '90d' | 'all' = '7d'
+  range: AssetChartRange = '7d'
 ): Promise<CachedSeries | null> {
   const cacheKey = `${asset.id}:${range}`;
   const cached = seriesCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < SERIES_TTL_MS) {
+  const ttl = range === 'live' ? 12_000 : range === '24h' ? 30_000 : SERIES_TTL_MS;
+  if (cached && Date.now() - cached.fetchedAt < ttl) {
     return cached;
   }
 
   let series: CachedSeries | null = null;
   const binancePair = asset.binanceSymbol || `${asset.symbol.toUpperCase()}USDT`;
 
-  if (range === '24h') {
+  if (range === 'live') {
+    series = await fetchBinanceKlines(binancePair, '1m', 120);
+  } else if (range === '24h') {
     series = await fetchBinanceKlines(binancePair, '15m', 96);
   } else if (range === '7d') {
     series = await fetchBinanceKlines(binancePair, '1h', 168);
@@ -329,24 +355,43 @@ export async function getSeriesForAsset(
     series = await fetchBinanceKlines(binancePair, '4h', 180);
   } else if (range === '90d') {
     series = await fetchBinanceKlines(binancePair, '12h', 180);
-  } else {
+  } else if (range === '1y') {
     series = await fetchBinanceKlines(binancePair, '1d', 365);
+  } else {
+    // 'all': fetch complete inception-to-today series
+    series = await fetchCryptoCompareSeries(asset.symbol, 2000, 'allDay');
+    if (!series) {
+      series = await fetchBinanceKlines(binancePair, '1w', 1000);
+    }
   }
 
   if (!series) {
     const days =
-      range === '24h' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : range === '90d' ? 90 : 365;
+      range === 'live' || range === '24h'
+        ? 1
+        : range === '7d'
+        ? 7
+        : range === '30d'
+        ? 30
+        : range === '90d'
+        ? 90
+        : 365;
     series = await fetchCoinGeckoSeries(asset.id, days);
   }
 
   if (!series) {
-    const limit = range === '24h' ? 24 : range === '7d' ? 168 : 300;
-    series = await fetchCryptoCompareSeries(asset.symbol, limit);
+    if (range === '1y' || range === 'all') {
+      series = await fetchCryptoCompareSeries(asset.symbol, range === 'all' ? 2000 : 365, range === 'all' ? 'allDay' : 'day');
+    } else {
+      const limit = range === 'live' || range === '24h' ? 24 : range === '7d' ? 168 : 300;
+      series = await fetchCryptoCompareSeries(asset.symbol, limit, 'hour');
+    }
   }
 
   if (series) {
-    seriesCache.set(cacheKey, series);
-    return series;
+    const normalized = downsampleSeries(series, 380);
+    seriesCache.set(cacheKey, normalized);
+    return normalized;
   }
 
   return cached ?? null;
@@ -483,7 +528,7 @@ export async function fetchMarketSnapshots(
 
 export async function getAssetChartSeries(
   asset: WatchlistAsset,
-  range: '24h' | '7d' | '30d'
+  range: AssetChartRange
 ): Promise<ChartPoint[]> {
   const series = await getSeriesForAsset(asset, range);
   if (!series || series.closes.length === 0) return [];

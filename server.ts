@@ -5,6 +5,7 @@ import type {
   AIAnalysisResult,
   AppSettings,
   AppStatePayload,
+  AssetChartRange,
   PortfolioHolding,
   PortfolioSummary,
   PriceTrigger,
@@ -18,6 +19,7 @@ import type {
 } from './src/types/crypto.ts';
 import {
   dispatchWebhookNotification,
+  generateAssetIntelligenceReport,
   runAutonomousStudyCycle,
 } from './server/aiEngine.ts';
 import {
@@ -272,13 +274,16 @@ async function startServer() {
   app.get('/api/chart/:coinId', async (req, res) => {
     try {
       const { coinId } = req.params;
-      const rangeParam = req.query.range;
+      const rangeParam = String(req.query.range ?? '7d');
       const symbolParam = String(req.query.symbol ?? '').trim();
-      const range: '24h' | '7d' | '30d' =
-        rangeParam === '24h' || rangeParam === '30d' ? rangeParam : '7d';
+      const validRanges: AssetChartRange[] = ['live', '24h', '7d', '30d', '90d', '1y', 'all'];
+      const range: AssetChartRange = (validRanges as string[]).includes(rangeParam)
+        ? (rangeParam as AssetChartRange)
+        : '7d';
 
+      const tracked = getTrackedMarketAssets();
       const asset: WatchlistAsset | undefined =
-        getStore().watchlist.find((a) => a.id === coinId) ??
+        tracked.find((a) => a.id === coinId) ??
         (symbolParam
           ? {
               id: coinId,
@@ -293,9 +298,62 @@ async function startServer() {
       }
 
       const points = await getAssetChartSeries(asset, range);
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ coinId, range, points });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao carregar gráfico.' });
+    }
+  });
+
+  app.post('/api/asset/:coinId/intelligence', async (req, res) => {
+    try {
+      const { coinId } = req.params;
+      const tracked = getTrackedMarketAssets();
+      const matched = tracked.find((a) => a.id === coinId);
+
+      const symbol = String(req.body?.symbol || matched?.symbol || '').trim().toUpperCase();
+      const name = String(req.body?.name || matched?.name || coinId).trim();
+      if (!symbol) {
+        return res.status(400).json({ error: 'Informe o símbolo do criptoativo.' });
+      }
+
+      const forceRefresh = Boolean(req.body?.forceRefresh);
+      let snapshot = req.body?.snapshot;
+      if (!snapshot) {
+        const snaps = await fetchMarketSnapshots(
+          [
+            {
+              id: coinId,
+              symbol,
+              name,
+              binanceSymbol: `${symbol}USDT`,
+              addedAt: '',
+            },
+          ],
+          false
+        );
+        snapshot = snaps[coinId];
+      }
+
+      const holding = req.body?.holding ?? null;
+      const report = await generateAssetIntelligenceReport({
+        coinId,
+        symbol,
+        name,
+        snapshot,
+        holding,
+        forceRefresh,
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ report });
+    } catch (err: any) {
+      const status = err?.status === 403 || err?.status === 400 ? err.status : 500;
+      res.status(status).json({
+        error:
+          err?.message ||
+          'Não foi possível consultar o histórico completo e notícias do dia com a IA.',
+      });
     }
   });
 

@@ -2,6 +2,8 @@ import type {
   AIAnalysisResult,
   AppSettings,
   AppStatePayload,
+  AssetChartRange,
+  AssetIntelligenceReport,
   ChartPoint,
   MarketSnapshot,
   PortfolioHistoryPoint,
@@ -362,26 +364,65 @@ async function fetchLocalKlines(
 
 async function fetchLocalSeriesForAsset(
   asset: WatchlistAsset,
-  range: '24h' | '7d' | '30d' | '90d' | 'all' = '7d'
+  range: AssetChartRange = '7d'
 ): Promise<CachedSeries | null> {
   const key = `${asset.id}:${range}`;
   const cached = localSeriesCache.get(key);
-  if (cached && Date.now() - cached.fetchedAt < 60_000) {
+  const ttl = range === 'live' ? 12_000 : range === '24h' ? 30_000 : 60_000;
+  if (cached && Date.now() - cached.fetchedAt < ttl) {
     return cached;
   }
 
   const pair = asset.binanceSymbol || `${asset.symbol.toUpperCase()}USDT`;
   let series: CachedSeries | null = null;
-  if (range === '24h') series = await fetchLocalKlines(pair, '15m', 96);
+  if (range === 'live') series = await fetchLocalKlines(pair, '1m', 120);
+  else if (range === '24h') series = await fetchLocalKlines(pair, '15m', 96);
   else if (range === '7d') series = await fetchLocalKlines(pair, '1h', 168);
   else if (range === '30d') series = await fetchLocalKlines(pair, '4h', 180);
   else if (range === '90d') series = await fetchLocalKlines(pair, '12h', 180);
-  else series = await fetchLocalKlines(pair, '1d', 365);
+  else if (range === '1y') series = await fetchLocalKlines(pair, '1d', 365);
+  else {
+    try {
+      const res = await fetch(
+        `https://min-api.cryptocompare.com/data/v2/histoday?fsym=${encodeURIComponent(
+          asset.symbol.toUpperCase()
+        )}&tsym=USD&allData=true`,
+        { signal: AbortSignal.timeout(7000) }
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          Data?: { Data?: Array<{ time: number; close: number; volumeto: number }> };
+        };
+        const rows = (json?.Data?.Data ?? []).filter((r) => Number.isFinite(r.close) && r.close > 0);
+        if (rows.length >= 10) {
+          series = {
+            timestamps: rows.map((r) => r.time * 1000),
+            closes: rows.map((r) => r.close),
+            volumes: rows.map((r) => r.volumeto ?? 0),
+            fetchedAt: Date.now(),
+          };
+        }
+      }
+    } catch {
+      // fallback to Binance 1w
+    }
+    if (!series) {
+      series = await fetchLocalKlines(pair, '1w', 1000);
+    }
+  }
 
   if (!series) {
     try {
       const days =
-        range === '24h' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : range === '90d' ? 90 : 365;
+        range === 'live' || range === '24h'
+          ? 1
+          : range === '7d'
+          ? 7
+          : range === '30d'
+          ? 30
+          : range === '90d'
+          ? 90
+          : 365;
       const res = await fetch(
         `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(
           asset.id
@@ -410,6 +451,20 @@ async function fetchLocalSeriesForAsset(
   }
 
   if (series) {
+    if (series.closes.length > 380) {
+      const maxPoints = 380;
+      const step = (series.closes.length - 1) / (maxPoints - 1);
+      const timestamps: number[] = [];
+      const closes: number[] = [];
+      const volumes: number[] = [];
+      for (let i = 0; i < maxPoints; i++) {
+        const idx = i === maxPoints - 1 ? series.closes.length - 1 : Math.round(i * step);
+        timestamps.push(series.timestamps[idx]);
+        closes.push(series.closes[idx]);
+        volumes.push(series.volumes[idx] ?? 0);
+      }
+      series = { timestamps, closes, volumes, fetchedAt: series.fetchedAt };
+    }
     localSeriesCache.set(key, series);
     return series;
   }
@@ -1910,7 +1965,7 @@ export async function apiRunCloudStudy(params: {
 
 export async function apiGetAssetChart(
   coinId: string,
-  range: '24h' | '7d' | '30d',
+  range: AssetChartRange,
   symbol?: string
 ): Promise<{ points: ChartPoint[] }> {
   return withFallback(
@@ -1949,6 +2004,31 @@ export async function apiGetAssetChart(
       };
     }
   );
+}
+
+export async function apiGetAssetIntelligence(params: {
+  coinId: string;
+  symbol: string;
+  name: string;
+  snapshot?: MarketSnapshot;
+  holding?: PortfolioHolding | null;
+  forceRefresh?: boolean;
+}): Promise<AssetIntelligenceReport> {
+  const data = await safeFetchJson<{ report: AssetIntelligenceReport }>(
+    `/api/asset/${encodeURIComponent(params.coinId)}/intelligence`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol: params.symbol,
+        name: params.name,
+        snapshot: params.snapshot,
+        holding: params.holding,
+        forceRefresh: Boolean(params.forceRefresh),
+      }),
+    }
+  );
+  return data.report;
 }
 
 export async function apiGetPortfolioHistory(

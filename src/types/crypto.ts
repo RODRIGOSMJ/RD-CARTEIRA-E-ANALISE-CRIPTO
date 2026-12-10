@@ -256,3 +256,45 @@ export interface AppStatePayload {
     accuracyPct: number | null;
   };
 }
+
+export type AssetChartRange = 'live' | '24h' | '7d' | '30d' | '90d' | '1y' | 'all';
+
+export interface AssetMilestone {
+  period: string;
+  title: string;
+  description: string;
+}
+
+export interface AssetNewsItem {
+  title: string;
+  summary: string;
+  impact: 'positivo' | 'negativo' | 'neutro';
+  source: string;
+  publishedAt: string;
+  url?: string;
+}
+
+export interface AssetGroundingSource {
+  title: string;
+  url: string;
+}
+
+export interface AssetIntelligenceReport {
+  coinId: string;
+  symbol: string;
+  name: string;
+  generatedAt: string;
+  originYear: string;
+  foundersOrOrigin: string;
+  consensusAndNetwork: string;
+  corePurpose: string;
+  fullHistorySummary: string;
+  milestones: AssetMilestone[];
+  allTimeHighContext: string;
+  allTimeLowContext: string;
+  currentMarketStatus: string;
+  aiOutlook: string;
+  dailyNews: AssetNewsItem[];
+  groundingSources: AssetGroundingSource[];
+}
+

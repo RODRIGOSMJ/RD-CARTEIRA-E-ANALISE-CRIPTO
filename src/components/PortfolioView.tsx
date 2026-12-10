@@ -43,6 +43,7 @@ interface PortfolioViewProps {
   onClearTransactions: () => Promise<void>;
   onRenamePortfolio: (name: string) => Promise<void>;
   onSelectAssetForAI: (coinId: string) => void;
+  onInspectAsset?: (asset: { coinId: string; symbol: string; name: string }) => void;
   onOpenCreateTrigger: (coinId: string) => void;
 }
 
@@ -74,6 +75,7 @@ export function PortfolioView({
   onClearTransactions,
   onRenamePortfolio,
   onSelectAssetForAI,
+  onInspectAsset,
   onOpenCreateTrigger,
 }: PortfolioViewProps) {
   const [hideBalances, setHideBalances] = useState(false);
@@ -175,17 +177,35 @@ export function PortfolioView({
     }
   }
 
+  // Sync tail point of historical chart with live real-time portfolio value
+  const liveHistoryPoints = useMemo(() => {
+    if (historyPoints.length === 0) return historyPoints;
+    if (!Number.isFinite(portfolio.totalValueUsd) || portfolio.totalValueUsd <= 0) {
+      return historyPoints;
+    }
+    const next = [...historyPoints];
+    const last = next[next.length - 1];
+    next[next.length - 1] = {
+      ...last,
+      totalValueUsd: Number(portfolio.totalValueUsd.toFixed(2)),
+      profitPct: Number(portfolio.allTimeProfitPct.toFixed(2)),
+    };
+    return next;
+  }, [historyPoints, portfolio.totalValueUsd, portfolio.allTimeProfitPct]);
+
   // Holdings SVG Chart Geometry
   const holdingsGeo = useMemo(() => {
-    if (historyPoints.length < 2) return null;
+    if (liveHistoryPoints.length < 2) return null;
     const w = 680;
-    const h = 230;
-    const padX = 10;
+    const h = 250;
+    const padX = 12;
+    const padRight = 64;
     const padY = 18;
-    const plotW = w - padX * 2;
-    const plotH = h - padY * 2;
+    const padBottom = 28;
+    const plotW = w - padX - padRight;
+    const plotH = h - padY - padBottom;
 
-    const vals = historyPoints.map((p) => p.totalValueUsd);
+    const vals = liveHistoryPoints.map((p) => p.totalValueUsd);
     const minVal = Math.min(...vals);
     const maxVal = Math.max(...vals);
     const span = maxVal - minVal || maxVal * 0.05 || 1;
@@ -193,33 +213,56 @@ export function PortfolioView({
     const pMax = maxVal + span * 0.08;
     const pSpan = pMax - pMin || 1;
 
-    const toX = (i: number) => padX + (i / (historyPoints.length - 1)) * plotW;
+    const toX = (i: number) => padX + (i / (liveHistoryPoints.length - 1)) * plotW;
     const toY = (v: number) => padY + plotH - ((v - pMin) / pSpan) * plotH;
 
-    const linePath = historyPoints
+    const linePath = liveHistoryPoints
       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.totalValueUsd).toFixed(1)}`)
       .join(' ');
-    const areaPath = `${linePath} L ${toX(historyPoints.length - 1).toFixed(1)} ${(
+    const areaPath = `${linePath} L ${toX(liveHistoryPoints.length - 1).toFixed(1)} ${(
       padY + plotH
     ).toFixed(1)} L ${toX(0).toFixed(1)} ${(padY + plotH).toFixed(1)} Z`;
 
     const isPositive =
-      historyPoints[historyPoints.length - 1].totalValueUsd >= historyPoints[0].totalValueUsd;
+      liveHistoryPoints[liveHistoryPoints.length - 1].totalValueUsd >=
+      liveHistoryPoints[0].totalValueUsd;
 
-    return { w, h, padX, padY, plotW, plotH, pMin, pMax, toX, toY, linePath, areaPath, isPositive };
-  }, [historyPoints]);
+    const xTickIndices = [0, 0.2, 0.4, 0.6, 0.8, 1].map((r) =>
+      Math.round(r * (liveHistoryPoints.length - 1))
+    );
+
+    return {
+      w,
+      h,
+      padX,
+      padRight,
+      padY,
+      padBottom,
+      plotW,
+      plotH,
+      pMin,
+      pMax,
+      toX,
+      toY,
+      linePath,
+      areaPath,
+      isPositive,
+      xTickIndices,
+    };
+  }, [liveHistoryPoints]);
 
   // Performance (Profit % vs BTC Trend %) SVG Geometry
   const perfGeo = useMemo(() => {
-    if (historyPoints.length < 2) return null;
+    if (liveHistoryPoints.length < 2) return null;
     const w = 420;
-    const h = 230;
+    const h = 250;
     const padX = 10;
     const padY = 18;
+    const padBottom = 26;
     const plotW = w - padX * 2;
-    const plotH = h - padY * 2;
+    const plotH = h - padY - padBottom;
 
-    const allPcts = historyPoints.flatMap((p) => [p.profitPct, p.btcTrendPct]);
+    const allPcts = liveHistoryPoints.flatMap((p) => [p.profitPct, p.btcTrendPct]);
     const minVal = Math.min(0, ...allPcts);
     const maxVal = Math.max(0, ...allPcts);
     const span = maxVal - minVal || 10;
@@ -227,19 +270,19 @@ export function PortfolioView({
     const pMax = maxVal + span * 0.08;
     const pSpan = pMax - pMin || 1;
 
-    const toX = (i: number) => padX + (i / (historyPoints.length - 1)) * plotW;
+    const toX = (i: number) => padX + (i / (liveHistoryPoints.length - 1)) * plotW;
     const toY = (v: number) => padY + plotH - ((v - pMin) / pSpan) * plotH;
 
-    const profitPath = historyPoints
+    const profitPath = liveHistoryPoints
       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.profitPct).toFixed(1)}`)
       .join(' ');
-    const btcPath = historyPoints
+    const btcPath = liveHistoryPoints
       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.btcTrendPct).toFixed(1)}`)
       .join(' ');
     const zeroY = toY(0);
 
     return { w, h, padX, padY, plotW, plotH, pMin, pMax, zeroY, toX, toY, profitPath, btcPath };
-  }, [historyPoints]);
+  }, [liveHistoryPoints]);
 
   const activeHoldings = portfolio.holdings.filter((h) => h.quantity > 0);
   const hasAnyHistory = portfolio.transactions.length > 0;
@@ -607,28 +650,29 @@ export function PortfolioView({
                   )}
                 </div>
               ) : historyLoading ? (
-                <div className="h-[230px] rounded-lg bg-slate-200/70 dark:bg-[#0B0F17] animate-pulse" />
+                <div className="h-[250px] rounded-lg bg-slate-200/70 dark:bg-[#0B0F17] animate-pulse" />
               ) : holdingsGeo ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
                     <span>
-                      {hoverIdx !== null && historyPoints[hoverIdx]
-                        ? new Date(historyPoints[hoverIdx].timestamp).toLocaleString(
+                      {hoverIdx !== null && liveHistoryPoints[hoverIdx]
+                        ? new Date(liveHistoryPoints[hoverIdx].timestamp).toLocaleString(
                             'pt-BR',
                             {
                               day: '2-digit',
                               month: '2-digit',
+                              year: 'numeric',
                               hour: '2-digit',
                               minute: '2-digit',
                             }
                           )
-                        : 'Evolução estimada da posição atual'}
+                        : 'Passe o mouse ou arraste no gráfico para detalhes'}
                     </span>
                     <span className="text-slate-900 dark:text-slate-100 font-semibold">
-                      {hoverIdx !== null && historyPoints[hoverIdx]
+                      {hoverIdx !== null && liveHistoryPoints[hoverIdx]
                         ? maskValue(
                             formatPrice(
-                              historyPoints[hoverIdx].totalValueUsd,
+                              liveHistoryPoints[hoverIdx].totalValueUsd,
                               currency,
                               usdBrlRate
                             )
@@ -639,10 +683,10 @@ export function PortfolioView({
                     </span>
                   </div>
 
-                  <div className="relative h-[230px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
+                  <div className="relative h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
                     <svg
                       viewBox={`0 0 ${holdingsGeo.w} ${holdingsGeo.h}`}
-                      className="w-full h-full select-none"
+                      className="w-full h-full select-none touch-pan-y"
                       onMouseLeave={() => setHoverIdx(null)}
                       onMouseMove={(e) => {
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -652,24 +696,48 @@ export function PortfolioView({
                           0,
                           Math.min(1, (relX - holdingsGeo.padX) / holdingsGeo.plotW)
                         );
-                        setHoverIdx(Math.round(ratio * (historyPoints.length - 1)));
+                        setHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
+                      }}
+                      onTouchStart={(e) => {
+                        if (!e.touches[0]) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const relX =
+                          ((e.touches[0].clientX - rect.left) / rect.width) * holdingsGeo.w;
+                        const ratio = Math.max(
+                          0,
+                          Math.min(1, (relX - holdingsGeo.padX) / holdingsGeo.plotW)
+                        );
+                        setHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
+                      }}
+                      onTouchMove={(e) => {
+                        if (!e.touches[0]) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const relX =
+                          ((e.touches[0].clientX - rect.left) / rect.width) * holdingsGeo.w;
+                        const ratio = Math.max(
+                          0,
+                          Math.min(1, (relX - holdingsGeo.padX) / holdingsGeo.plotW)
+                        );
+                        setHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
                       }}
                     >
                       <defs>
                         <linearGradient id="portfolioArea" x1="0" y1="0" x2="0" y2="1">
                           <stop
                             offset="0%"
-                            stopColor={holdingsGeo.isPositive ? '#10B981' : '#EF4444'}
-                            stopOpacity="0.25"
+                            stopColor={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
+                            stopOpacity="0.26"
                           />
                           <stop
                             offset="100%"
-                            stopColor={holdingsGeo.isPositive ? '#10B981' : '#EF4444'}
+                            stopColor={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
                             stopOpacity="0"
                           />
                         </linearGradient>
                       </defs>
-                      {[0.25, 0.5, 0.75].map((ratio) => {
+
+                      {/* Horizontal Gridlines & Right Y-Axis */}
+                      {[0.12, 0.37, 0.62, 0.87].map((ratio) => {
                         const y = holdingsGeo.padY + holdingsGeo.plotH * ratio;
                         const val =
                           holdingsGeo.pMax -
@@ -679,14 +747,14 @@ export function PortfolioView({
                             <line
                               x1={holdingsGeo.padX}
                               y1={y}
-                              x2={holdingsGeo.w - holdingsGeo.padX}
+                              x2={holdingsGeo.padX + holdingsGeo.plotW}
                               y2={y}
                               stroke="var(--chart-grid)"
                               strokeDasharray="3 4"
                             />
                             <text
-                              x={holdingsGeo.w - holdingsGeo.padX - 4}
-                              y={y - 4}
+                              x={holdingsGeo.w - 6}
+                              y={y + 3}
                               textAnchor="end"
                               fill="var(--chart-axis)"
                               fontSize="10"
@@ -700,38 +768,148 @@ export function PortfolioView({
                         );
                       })}
 
+                      {/* Bottom X-Axis Labels */}
+                      {holdingsGeo.xTickIndices.map((idx, i) => {
+                        const pt = liveHistoryPoints[idx];
+                        if (!pt) return null;
+                        const d = new Date(pt.timestamp);
+                        const label =
+                          chartRange === '24h'
+                            ? i === 0
+                              ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+                              : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                            : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+                        return (
+                          <text
+                            key={`${idx}-${i}`}
+                            x={holdingsGeo.toX(idx)}
+                            y={holdingsGeo.h - 8}
+                            textAnchor={
+                              i === 0
+                                ? 'start'
+                                : i === holdingsGeo.xTickIndices.length - 1
+                                ? 'end'
+                                : 'middle'
+                            }
+                            fill="var(--chart-axis)"
+                            fontSize="10"
+                            fontFamily="JetBrains Mono, monospace"
+                          >
+                            {label}
+                          </text>
+                        );
+                      })}
+
                       <path d={holdingsGeo.areaPath} fill="url(#portfolioArea)" />
                       <path
                         d={holdingsGeo.linePath}
                         fill="none"
-                        stroke={holdingsGeo.isPositive ? '#059669' : '#DC2626'}
-                        strokeWidth="2"
+                        stroke={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
+                        strokeWidth="2.2"
+                        strokeLinejoin="round"
                       />
 
-                      {hoverIdx !== null && historyPoints[hoverIdx] && (
+                      {hoverIdx !== null && liveHistoryPoints[hoverIdx] && (
                         <g>
+                          <line
+                            x1={holdingsGeo.padX}
+                            y1={holdingsGeo.toY(liveHistoryPoints[hoverIdx].totalValueUsd)}
+                            x2={holdingsGeo.padX + holdingsGeo.plotW}
+                            y2={holdingsGeo.toY(liveHistoryPoints[hoverIdx].totalValueUsd)}
+                            stroke="var(--chart-crosshair)"
+                            strokeDasharray="3 3"
+                          />
                           <line
                             x1={holdingsGeo.toX(hoverIdx)}
                             y1={holdingsGeo.padY}
                             x2={holdingsGeo.toX(hoverIdx)}
                             y2={holdingsGeo.padY + holdingsGeo.plotH}
                             stroke="var(--chart-crosshair)"
+                            strokeDasharray="3 3"
                           />
                           <circle
                             cx={holdingsGeo.toX(hoverIdx)}
-                            cy={holdingsGeo.toY(historyPoints[hoverIdx].totalValueUsd)}
-                            r="4"
-                            fill={holdingsGeo.isPositive ? '#059669' : '#DC2626'}
+                            cy={holdingsGeo.toY(liveHistoryPoints[hoverIdx].totalValueUsd)}
+                            r="5"
+                            fill={holdingsGeo.isPositive ? '#16C784' : '#EA3943'}
                             stroke="var(--chart-dot-stroke)"
-                            strokeWidth="1.5"
+                            strokeWidth="2"
                           />
                         </g>
                       )}
                     </svg>
+
+                    {/* Floating CoinMarketCap-style Hover Tooltip */}
+                    {hoverIdx !== null &&
+                      liveHistoryPoints[hoverIdx] &&
+                      (() => {
+                        const pt = liveHistoryPoints[hoverIdx];
+                        const xPct = (holdingsGeo.toX(hoverIdx) / holdingsGeo.w) * 100;
+                        const yPct = (holdingsGeo.toY(pt.totalValueUsd) / holdingsGeo.h) * 100;
+                        const placeLeft = xPct > 54;
+                        const dotColor = holdingsGeo.isPositive ? '#16C784' : '#EA3943';
+                        return (
+                          <div
+                            className="pointer-events-none absolute z-20 rounded-xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#19202E]/95 shadow-xl backdrop-blur-md px-3.5 py-2.5 text-xs min-w-[205px]"
+                            style={{
+                              left: placeLeft
+                                ? undefined
+                                : `calc(${Math.min(64, xPct)}% + 12px)`,
+                              right: placeLeft
+                                ? `calc(${Math.max(10, 100 - xPct)}% + 12px)`
+                                : undefined,
+                              top: `${Math.max(8, Math.min(54, yPct - 8))}%`,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-3 text-[11px]">
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {new Date(pt.timestamp).toLocaleDateString('pt-BR', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                              <span className="font-mono text-slate-500 dark:text-slate-400">
+                                {new Date(pt.timestamp).toLocaleTimeString('pt-BR', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: dotColor }}
+                              />
+                              <span className="text-slate-600 dark:text-slate-400">
+                                Valor Total:
+                              </span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                                {maskValue(
+                                  formatCurrencyValue(pt.totalValueUsd, currency, usdBrlRate)
+                                )}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              <span>Rentabilidade:</span>
+                              <span
+                                className={
+                                  pt.profitPct >= 0
+                                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                    : 'text-rose-600 dark:text-rose-400 font-semibold'
+                                }
+                              >
+                                {formatPercent(pt.profitPct)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                   </div>
                 </div>
               ) : (
-                <div className="h-[230px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
+                <div className="h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
                   Histórico em processamento para os ativos da carteira.
                 </div>
               )}
@@ -759,25 +937,25 @@ export function PortfolioView({
                     <span className="text-sky-700 dark:text-sky-400">
                       Carteira:{' '}
                       {formatPercent(
-                        perfHoverIdx !== null && historyPoints[perfHoverIdx]
-                          ? historyPoints[perfHoverIdx].profitPct
+                        perfHoverIdx !== null && liveHistoryPoints[perfHoverIdx]
+                          ? liveHistoryPoints[perfHoverIdx].profitPct
                           : portfolio.allTimeProfitPct
                       )}
                     </span>
                     <span className="text-amber-700 dark:text-amber-400">
                       BTC:{' '}
                       {formatPercent(
-                        perfHoverIdx !== null && historyPoints[perfHoverIdx]
-                          ? historyPoints[perfHoverIdx].btcTrendPct
-                          : historyPoints[historyPoints.length - 1]?.btcTrendPct ?? 0
+                        perfHoverIdx !== null && liveHistoryPoints[perfHoverIdx]
+                          ? liveHistoryPoints[perfHoverIdx].btcTrendPct
+                          : liveHistoryPoints[liveHistoryPoints.length - 1]?.btcTrendPct ?? 0
                       )}
                     </span>
                   </div>
 
-                  <div className="relative h-[230px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
+                  <div className="relative h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] overflow-hidden">
                     <svg
                       viewBox={`0 0 ${perfGeo.w} ${perfGeo.h}`}
-                      className="w-full h-full select-none"
+                      className="w-full h-full select-none touch-pan-y"
                       onMouseLeave={() => setPerfHoverIdx(null)}
                       onMouseMove={(e) => {
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -786,7 +964,27 @@ export function PortfolioView({
                           0,
                           Math.min(1, (relX - perfGeo.padX) / perfGeo.plotW)
                         );
-                        setPerfHoverIdx(Math.round(ratio * (historyPoints.length - 1)));
+                        setPerfHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
+                      }}
+                      onTouchStart={(e) => {
+                        if (!e.touches[0]) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const relX = ((e.touches[0].clientX - rect.left) / rect.width) * perfGeo.w;
+                        const ratio = Math.max(
+                          0,
+                          Math.min(1, (relX - perfGeo.padX) / perfGeo.plotW)
+                        );
+                        setPerfHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
+                      }}
+                      onTouchMove={(e) => {
+                        if (!e.touches[0]) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const relX = ((e.touches[0].clientX - rect.left) / rect.width) * perfGeo.w;
+                        const ratio = Math.max(
+                          0,
+                          Math.min(1, (relX - perfGeo.padX) / perfGeo.plotW)
+                        );
+                        setPerfHoverIdx(Math.round(ratio * (liveHistoryPoints.length - 1)));
                       }}
                     >
                       <line
@@ -821,20 +1019,31 @@ export function PortfolioView({
                         strokeWidth="2"
                       />
 
-                      {perfHoverIdx !== null && historyPoints[perfHoverIdx] && (
-                        <line
-                          x1={perfGeo.toX(perfHoverIdx)}
-                          y1={perfGeo.padY}
-                          x2={perfGeo.toX(perfHoverIdx)}
-                          y2={perfGeo.padY + perfGeo.plotH}
-                          stroke="var(--chart-crosshair)"
-                        />
+                      {perfHoverIdx !== null && liveHistoryPoints[perfHoverIdx] && (
+                        <g>
+                          <line
+                            x1={perfGeo.toX(perfHoverIdx)}
+                            y1={perfGeo.padY}
+                            x2={perfGeo.toX(perfHoverIdx)}
+                            y2={perfGeo.padY + perfGeo.plotH}
+                            stroke="var(--chart-crosshair)"
+                            strokeDasharray="3 3"
+                          />
+                          <circle
+                            cx={perfGeo.toX(perfHoverIdx)}
+                            cy={perfGeo.toY(liveHistoryPoints[perfHoverIdx].profitPct)}
+                            r="4"
+                            fill="var(--chart-ema9)"
+                            stroke="var(--chart-dot-stroke)"
+                            strokeWidth="1.5"
+                          />
+                        </g>
                       )}
                     </svg>
                   </div>
                 </div>
               ) : (
-                <div className="h-[230px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
+                <div className="h-[250px] rounded-lg border border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0B0F17] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
                   Comparativo disponível após carregamento do histórico.
                 </div>
               )}
@@ -883,8 +1092,21 @@ export function PortfolioView({
               <div className="min-w-0">
                 <span className="block text-xs text-slate-600 dark:text-slate-400">Melhor desempenho</span>
                 {portfolio.bestPerformer ? (
-                  <div className="mt-2 space-y-0.5">
-                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onInspectAsset
+                        ? onInspectAsset({
+                            coinId: portfolio.bestPerformer!.coinId,
+                            symbol: portfolio.bestPerformer!.symbol,
+                            name: portfolio.bestPerformer!.name,
+                          })
+                        : onSelectAssetForAI(portfolio.bestPerformer!.coinId)
+                    }
+                    className="mt-2 space-y-0.5 text-left group w-full"
+                    title={`Abrir gráfico ao vivo, histórico e notícias de ${portfolio.bestPerformer.name}`}
+                  >
+                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
                       <CryptoLogo
                         symbol={portfolio.bestPerformer.symbol}
                         coinId={portfolio.bestPerformer.coinId}
@@ -909,7 +1131,7 @@ export function PortfolioView({
                       )}{' '}
                       ({formatPercent(portfolio.bestPerformer.totalPnlPct)})
                     </div>
-                  </div>
+                  </button>
                 ) : (
                   <span className="mt-2 block text-xs text-slate-500">—</span>
                 )}
@@ -918,8 +1140,21 @@ export function PortfolioView({
               <div className="min-w-0 border-l border-slate-200 dark:border-white/[0.07] pl-4">
                 <span className="block text-xs text-slate-600 dark:text-slate-400">Pior desempenho</span>
                 {portfolio.worstPerformer ? (
-                  <div className="mt-2 space-y-0.5">
-                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onInspectAsset
+                        ? onInspectAsset({
+                            coinId: portfolio.worstPerformer!.coinId,
+                            symbol: portfolio.worstPerformer!.symbol,
+                            name: portfolio.worstPerformer!.name,
+                          })
+                        : onSelectAssetForAI(portfolio.worstPerformer!.coinId)
+                    }
+                    className="mt-2 space-y-0.5 text-left group w-full"
+                    title={`Abrir gráfico ao vivo, histórico e notícias de ${portfolio.worstPerformer.name}`}
+                  >
+                    <div className="flex items-center gap-2 font-mono font-bold text-base text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
                       <CryptoLogo
                         symbol={portfolio.worstPerformer.symbol}
                         coinId={portfolio.worstPerformer.coinId}
@@ -944,7 +1179,7 @@ export function PortfolioView({
                       )}{' '}
                       ({formatPercent(portfolio.worstPerformer.totalPnlPct)})
                     </div>
-                  </div>
+                  </button>
                 ) : (
                   <span className="mt-2 block text-xs text-slate-500">—</span>
                 )}
@@ -1026,8 +1261,12 @@ export function PortfolioView({
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => onSelectAssetForAI(h.coinId)}
-                          className="flex items-center gap-2.5 text-left min-w-0"
+                          onClick={() =>
+                            onInspectAsset
+                              ? onInspectAsset({ coinId: h.coinId, symbol: h.symbol, name: h.name })
+                              : onSelectAssetForAI(h.coinId)
+                          }
+                          className="flex items-center gap-2.5 text-left min-w-0 group"
                         >
                           <CryptoLogo
                             symbol={h.symbol}
@@ -1036,7 +1275,7 @@ export function PortfolioView({
                             size="sm"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
                               {h.name}
                             </div>
                             <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
@@ -1094,8 +1333,12 @@ export function PortfolioView({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => onSelectAssetForAI(h.coinId)}
-                          title={analysis?.portfolioAdvice || 'Ver parecer completo da IA'}
+                          onClick={() =>
+                            onInspectAsset
+                              ? onInspectAsset({ coinId: h.coinId, symbol: h.symbol, name: h.name })
+                              : onSelectAssetForAI(h.coinId)
+                          }
+                          title="Abrir gráfico ao vivo, histórico e notícias do dia"
                         >
                           <SignalBadge
                             action={analysis?.action}
@@ -1200,7 +1443,12 @@ export function PortfolioView({
                           <td className="py-3.5 px-4 lg:px-5">
                             <button
                               type="button"
-                              onClick={() => onSelectAssetForAI(h.coinId)}
+                              onClick={() =>
+                                onInspectAsset
+                                  ? onInspectAsset({ coinId: h.coinId, symbol: h.symbol, name: h.name })
+                                  : onSelectAssetForAI(h.coinId)
+                              }
+                              title={`Clique para abrir gráfico ao vivo, história completa e notícias de ${h.name}`}
                               className="text-left group"
                             >
                               <div className="flex items-center gap-2.5">
@@ -1210,7 +1458,7 @@ export function PortfolioView({
                                   name={h.name}
                                   size="sm"
                                 />
-                                <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-400 transition-colors">
+                                <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-400 underline-offset-2 group-hover:underline transition-colors">
                                   {h.name}
                                 </span>
                                 <span className="font-mono text-slate-500 dark:text-slate-400">
@@ -1307,8 +1555,12 @@ export function PortfolioView({
                           <td className="py-3.5 px-3">
                             <button
                               type="button"
-                              onClick={() => onSelectAssetForAI(h.coinId)}
-                              title={analysis?.portfolioAdvice || 'Ver parecer completo da IA'}
+                              onClick={() =>
+                                onInspectAsset
+                                  ? onInspectAsset({ coinId: h.coinId, symbol: h.symbol, name: h.name })
+                                  : onSelectAssetForAI(h.coinId)
+                              }
+                              title={analysis?.portfolioAdvice || 'Ver gráfico ao vivo e notícias pela IA'}
                             >
                               <SignalBadge
                                 action={analysis?.action}
@@ -1371,10 +1623,14 @@ export function PortfolioView({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onSelectAssetForAI(h.coinId)}
-                                className="px-2.5 py-1 text-[11px] rounded-md border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors"
+                                onClick={() =>
+                                  onInspectAsset
+                                    ? onInspectAsset({ coinId: h.coinId, symbol: h.symbol, name: h.name })
+                                    : onSelectAssetForAI(h.coinId)
+                                }
+                                className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-sky-300 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 transition-colors"
                               >
-                                Ver IA
+                                Ao Vivo & IA
                               </button>
                               <button
                                 type="button"
@@ -1523,7 +1779,20 @@ export function PortfolioView({
                         return (
                           <div key={tx.id} className="p-4 space-y-2.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onInspectAsset
+                                    ? onInspectAsset({
+                                        coinId: tx.coinId,
+                                        symbol: tx.symbol,
+                                        name: tx.name,
+                                      })
+                                    : onSelectAssetForAI(tx.coinId)
+                                }
+                                title={`Abrir gráfico ao vivo e dossiê de ${tx.name}`}
+                                className="flex items-center gap-2 min-w-0 text-left group"
+                              >
                                 <CryptoLogo
                                   symbol={tx.symbol}
                                   coinId={tx.coinId}
@@ -1541,13 +1810,13 @@ export function PortfolioView({
                                 >
                                   {tx.type}
                                 </span>
-                                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                <span className="font-mono font-bold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
                                   {tx.symbol}
                                 </span>
-                                <span className="text-slate-500 dark:text-slate-400 truncate">
+                                <span className="text-slate-500 dark:text-slate-400 truncate group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors">
                                   {tx.name}
                                 </span>
-                              </div>
+                              </button>
                               <span className="font-mono text-[11px] text-slate-500 tabular-nums shrink-0">
                                 {new Date(tx.timestamp).toLocaleString('pt-BR', {
                                   day: '2-digit',
@@ -1666,18 +1935,33 @@ export function PortfolioView({
                                   </span>
                                 </td>
                                 <td className="py-3 px-3 font-medium text-slate-900 dark:text-slate-200">
-                                  <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onInspectAsset
+                                        ? onInspectAsset({
+                                            coinId: tx.coinId,
+                                            symbol: tx.symbol,
+                                            name: tx.name,
+                                          })
+                                        : onSelectAssetForAI(tx.coinId)
+                                    }
+                                    title={`Abrir gráfico ao vivo e dossiê de ${tx.name}`}
+                                    className="flex items-center gap-2 text-left group"
+                                  >
                                     <CryptoLogo
                                       symbol={tx.symbol}
                                       coinId={tx.coinId}
                                       name={tx.name}
                                       size="xs"
                                     />
-                                    <span className="font-mono font-bold">{tx.symbol}</span>
-                                    <span className="text-slate-600 dark:text-slate-400 hidden lg:inline">
+                                    <span className="font-mono font-bold group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                                      {tx.symbol}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-400 hidden lg:inline group-hover:text-slate-900 dark:group-hover:text-slate-200 transition-colors">
                                       {tx.name}
                                     </span>
-                                  </div>
+                                  </button>
                                 </td>
                                 <td className="py-3 px-3 text-right font-mono text-slate-900 dark:text-slate-200 tabular-nums">
                                   {hideBalances

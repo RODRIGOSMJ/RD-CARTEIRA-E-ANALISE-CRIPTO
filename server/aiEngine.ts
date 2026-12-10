@@ -2,6 +2,8 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   AIAnalysisResult,
   AppSettings,
+  AssetGroundingSource,
+  AssetIntelligenceReport,
   MarketSnapshot,
   PortfolioHolding,
   PortfolioSummary,
@@ -572,3 +574,187 @@ ${JSON.stringify(contextPayload, null, 2)}
     returnedAnalysesList: allReturnedAnalyses,
   };
 }
+
+const assetIntelligenceCache = new Map<
+  string,
+  { report: AssetIntelligenceReport; fetchedAt: number }
+>();
+const ASSET_INTEL_TTL_MS = 5 * 60_000;
+
+function extractJsonObject(rawText: string): any | null {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export async function generateAssetIntelligenceReport(params: {
+  coinId: string;
+  symbol: string;
+  name: string;
+  snapshot?: MarketSnapshot;
+  holding?: PortfolioHolding | null;
+  forceRefresh?: boolean;
+}): Promise<AssetIntelligenceReport> {
+  const { coinId, symbol, name, snapshot, holding, forceRefresh = false } = params;
+  const cacheKey = coinId.toLowerCase();
+  const cached = assetIntelligenceCache.get(cacheKey);
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < ASSET_INTEL_TTL_MS) {
+    return cached.report;
+  }
+
+  const ai = getGeminiClient();
+  const todayPtBr = new Date().toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  const liveSnapshotContext = snapshot
+    ? `Preço atual ao vivo: US$ ${snapshot.priceUsd} | 24h: ${snapshot.change24hPct}% | 7d: ${snapshot.change7dPct}% | RSI(14): ${snapshot.indicators.rsi14.toFixed(1)} | Tendência EMA: ${snapshot.indicators.emaTrend} | Suporte: US$ ${snapshot.indicators.supportLevel} | Resistência: US$ ${snapshot.indicators.resistanceLevel}.`
+    : 'Cotação ao vivo em consulta.';
+
+  const holdingContext =
+    holding && holding.quantity > 0
+      ? `Posição do usuário na carteira: ${holding.quantity} ${symbol}, Preço Médio US$ ${holding.avgBuyPriceUsd.toFixed(4)}, Lucro/Prejuízo atual ${holding.unrealizedPnlPct.toFixed(2)}%.`
+      : 'Usuário ainda consultando detalhes da carteira.';
+
+  const prompt = `
+Pesquise na web (Google Search) os dados mais recentes de HOJE (${todayPtBr}) e todo o histórico completo da criptomoeda "${name}" (${symbol.toUpperCase()} / coinId: ${coinId}) desde a sua criação/lançamento até hoje (${todayPtBr}).
+
+Contexto técnico ao vivo no RD Crypto:
+${liveSnapshotContext}
+${holdingContext}
+
+Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) em Português do Brasil (PT-BR) seguindo exatamente esta estrutura:
+{
+  "originYear": "Ano de criação/lançamento (ex: 2020)",
+  "foundersOrOrigin": "Nome dos fundadores, organização ou origem do projeto",
+  "consensusAndNetwork": "Mecanismo de consenso e arquitetura da rede (ex: Proof of History + Proof of Stake, Layer 1)",
+  "corePurpose": "Resumo objetivo do propósito e caso de uso principal da criptomoeda",
+  "fullHistorySummary": "Narrativa completa e detalhada desde a criação/origem, passando pelos principais ciclos de alta e queda, evoluções tecnológicas e adoção institucional até o cenário atual de hoje (${todayPtBr}). (3 a 5 frases ricas e claras)",
+  "milestones": [
+    { "period": "Ano ou Mês/Ano", "title": "Marco histórico curto", "description": "Explicação concisa do impacto deste marco" }
+  ],
+  "allTimeHighContext": "Máxima histórica (ATH) aproximada em USD, data e contexto",
+  "allTimeLowContext": "Mínima histórica (ATL) ou valor inicial aproximado e contexto",
+  "currentMarketStatus": "Leitura atual de preço, sentimento, liquidez e momento técnico de hoje",
+  "aiOutlook": "Visão estratégica da IA considerando a tendência atual, proteção ao patrimônio (HODL) e os indicadores do ativo",
+  "dailyNews": [
+    {
+      "title": "Manchete real recente / de hoje sobre ${name} (${symbol})",
+      "summary": "Resumo objetivo em 1-2 frases explicando o impacto no preço ou ecossistema",
+      "impact": "positivo | negativo | neutro",
+      "source": "Nome do veículo/fonte",
+      "publishedAt": "Hoje / data recente encontrada",
+      "url": "URL da notícia se encontrada na busca ou string vazia"
+    }
+  ]
+}
+
+Regras:
+- Inclua de 4 a 6 marcos em "milestones" em ordem cronológica (do início até hoje).
+- Inclua de 3 a 5 notícias REAIS e atuais encontradas via busca na web sobre ${name} (${symbol}) em "dailyNews" (priorize notícias de hoje e desta semana).
+- Escreva tudo em Português do Brasil (PT-BR).
+`;
+
+  const response = await withRetry(() =>
+    ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'Você é um especialista em criptoativos e pesquisa financeira em tempo real do RD Crypto. Utilize sempre o Google Search para verificar notícias atuais do dia e marcos históricos reais. Retorne apenas um objeto JSON válido em Português do Brasil (PT-BR).',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        tools: [{ googleSearch: {} }],
+      },
+    })
+  );
+
+  const rawText = (response.text ?? '').trim();
+  const parsed = extractJsonObject(rawText);
+
+  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const seenUrls = new Set<string>();
+  const groundingSources: AssetGroundingSource[] = [];
+  for (const chunk of groundingChunks) {
+    const uri = chunk?.web?.uri;
+    const title = chunk?.web?.title;
+    if (uri && !seenUrls.has(uri)) {
+      seenUrls.add(uri);
+      groundingSources.push({
+        title: String(title || uri),
+        url: String(uri),
+      });
+    }
+  }
+
+  const normalizeImpact = (val: unknown): 'positivo' | 'negativo' | 'neutro' => {
+    const s = String(val ?? '').toLowerCase();
+    if (s.includes('pos')) return 'positivo';
+    if (s.includes('neg')) return 'negativo';
+    return 'neutro';
+  };
+
+  const report: AssetIntelligenceReport = {
+    coinId,
+    symbol: symbol.toUpperCase(),
+    name,
+    generatedAt: new Date().toISOString(),
+    originYear: String(parsed?.originYear || '—'),
+    foundersOrOrigin: String(parsed?.foundersOrOrigin || 'Ecossistema descentralizado'),
+    consensusAndNetwork: String(parsed?.consensusAndNetwork || 'Blockchain pública'),
+    corePurpose: String(
+      parsed?.corePurpose ||
+        `${name} (${symbol.toUpperCase()}) é um criptoativo negociado globalmente no mercado digital.`
+    ),
+    fullHistorySummary: String(
+      parsed?.fullHistorySummary ||
+        (rawText && !parsed ? rawText.slice(0, 1200) : `Histórico completo de ${name} até ${todayPtBr}.`)
+    ),
+    milestones: Array.isArray(parsed?.milestones)
+      ? parsed.milestones.slice(0, 7).map((m: any) => ({
+          period: String(m?.period || ''),
+          title: String(m?.title || ''),
+          description: String(m?.description || ''),
+        }))
+      : [],
+    allTimeHighContext: String(parsed?.allTimeHighContext || 'Dados históricos em consolidação.'),
+    allTimeLowContext: String(parsed?.allTimeLowContext || 'Dados iniciais em consolidação.'),
+    currentMarketStatus: String(parsed?.currentMarketStatus || liveSnapshotContext),
+    aiOutlook: String(
+      parsed?.aiOutlook ||
+        'Acompanhe suporte, resistência e RSI antes de realizar novos aportes ou vendas parciais.'
+    ),
+    dailyNews: Array.isArray(parsed?.dailyNews)
+      ? parsed.dailyNews.slice(0, 6).map((n: any) => ({
+          title: String(n?.title || `Atualização de mercado — ${symbol.toUpperCase()}`),
+          summary: String(n?.summary || ''),
+          impact: normalizeImpact(n?.impact),
+          source: String(n?.source || 'Mercado Cripto'),
+          publishedAt: String(n?.publishedAt || todayPtBr),
+          url: typeof n?.url === 'string' && n.url.startsWith('http') ? n.url : undefined,
+        }))
+      : [],
+    groundingSources: groundingSources.slice(0, 8),
+  };
+
+  assetIntelligenceCache.set(cacheKey, { report, fetchedAt: Date.now() });
+  return report;
+}
+

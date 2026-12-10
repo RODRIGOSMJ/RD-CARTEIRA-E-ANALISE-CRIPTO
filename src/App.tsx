@@ -31,6 +31,7 @@ import { AddAssetModal } from './components/AddAssetModal.tsx';
 import { AddTransactionModal } from './components/AddTransactionModal.tsx';
 import { AddTriggerModal } from './components/AddTriggerModal.tsx';
 import { AssetDetailPanel } from './components/AssetDetailPanel.tsx';
+import { AssetLiveIntelligenceModal } from './components/AssetLiveIntelligenceModal.tsx';
 import { AutomationSettingsPanel } from './components/AutomationSettingsPanel.tsx';
 import { CryptoLogo } from './components/CryptoLogo.tsx';
 import { GitHubActionsPythonPanel } from './components/GitHubActionsPythonPanel.tsx';
@@ -231,6 +232,11 @@ export default function App() {
   const [txPreselectedType, setTxPreselectedType] = useState<TransactionType>('compra');
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   const [triggerPreselectedCoinId, setTriggerPreselectedCoinId] = useState<string | null>(null);
+  const [inspectedAsset, setInspectedAsset] = useState<{
+    coinId: string;
+    symbol: string;
+    name: string;
+  } | null>(null);
   const [alertsSubTab, setAlertsSubTab] = useState<'triggers' | 'alerts'>(() =>
     getInitialStorageChoice(ALERTS_SUBTAB_STORAGE_KEY, ['triggers', 'alerts'], 'triggers')
   );
@@ -3031,6 +3037,7 @@ export default function App() {
                   setSelectedCoinId(coinId);
                   setActiveTab('painel');
                 }}
+                onInspectAsset={(asset) => setInspectedAsset(asset)}
                 onOpenCreateTrigger={(coinId) => openTriggerModal(coinId)}
               />
             )}
@@ -3743,6 +3750,29 @@ export default function App() {
           preselectedCoinId={triggerPreselectedCoinId}
           onClose={() => setTriggerModalOpen(false)}
           onSubmit={handleCreateTrigger}
+        />
+      )}
+
+      {state && inspectedAsset && (
+        <AssetLiveIntelligenceModal
+          open={Boolean(inspectedAsset)}
+          coinId={inspectedAsset.coinId}
+          symbol={inspectedAsset.symbol}
+          name={inspectedAsset.name}
+          snapshot={state.snapshots[inspectedAsset.coinId]}
+          analysis={protectedAnalyses[inspectedAsset.coinId]}
+          holding={state.portfolio.holdings.find(
+            (h) => h.coinId === inspectedAsset.coinId
+          )}
+          currency={state.settings.currency}
+          usdBrlRate={state.usdBrlRate}
+          onClose={() => setInspectedAsset(null)}
+          onAddTransaction={(coinId) => openTransactionModal(coinId)}
+          onCreateTrigger={(coinId) => openTriggerModal(coinId)}
+          onOpenInMainPanel={(coinId) => {
+            setSelectedCoinId(coinId);
+            setActiveTab('painel');
+          }}
         />
       )}
       <OfflineIndicator />
