@@ -17,6 +17,7 @@ import type {
   WatchlistAsset,
   WhatsAppSettings,
 } from './src/types/crypto.ts';
+import { fetchTopMarketCoins } from './api/market/top100.ts';
 import {
   dispatchWebhookNotification,
   generateAssetIntelligenceReport,
@@ -1126,6 +1127,21 @@ async function startServer() {
       res.json({ usdBrlRate, updatedAt: new Date().toISOString() });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao consultar cotação do dólar.' });
+    }
+  });
+
+  app.get('/api/market/top100', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === '1';
+      const rawLimit = Number(req.query.limit ?? 115);
+      const limit = Number.isFinite(rawLimit) ? rawLimit : 115;
+      const payload = await fetchTopMarketCoins(limit, forceRefresh);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(payload);
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'Erro ao carregar ranking Top 100 por Market Cap.',
+      });
     }
   });
 

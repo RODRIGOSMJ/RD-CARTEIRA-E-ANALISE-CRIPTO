@@ -39,6 +39,7 @@ import { PortfolioView } from './components/PortfolioView.tsx';
 import { SignalBadge } from './components/SignalBadge.tsx';
 import { Sparkline } from './components/Sparkline.tsx';
 import { TelegramSettingsPanel } from './components/TelegramSettingsPanel.tsx';
+import { Top100MarketView } from './components/Top100MarketView.tsx';
 import { TriggersPanel } from './components/TriggersPanel.tsx';
 import { WhatsAppSettingsPanel } from './components/WhatsAppSettingsPanel.tsx';
 import { protectStoredAnalyses } from './utils/verdictPolicy.ts';
@@ -139,9 +140,7 @@ type NavTab =
   | 'monitor'
   | 'carteira'
   | 'historico'
-  | 'ativos'
-  | 'autoestudo'
-  | 'alertas';
+  | 'ativos';
 
 const VALID_NAV_TABS: readonly NavTab[] = [
   'painel',
@@ -149,8 +148,6 @@ const VALID_NAV_TABS: readonly NavTab[] = [
   'carteira',
   'historico',
   'ativos',
-  'autoestudo',
-  'alertas',
 ];
 const ACTIVE_TAB_STORAGE_KEY = 'sinalcripto_active_tab_v1';
 const ALERTS_SUBTAB_STORAGE_KEY = 'sinalcripto_alerts_subtab_v1';
@@ -1981,7 +1978,6 @@ export default function App() {
         onSelectTab={setActiveTab}
         hidden={sidebarHidden}
         onHide={() => setSidebarHidden(true)}
-        unreadAlertsCount={counts.unread}
         cloudUser={cloudUser}
         authReady={authReady}
         authBusy={authBusy}
@@ -1989,9 +1985,6 @@ export default function App() {
         onSignOut={() => void handleGoogleSignOut()}
         isDark={isDark}
         onToggleTheme={toggleTheme}
-        isStudying={Boolean(state?.isStudying)}
-        canStudy={!loading && (state?.watchlist.length ?? 0) > 0}
-        onRunStudy={() => handleRunStudy()}
         avatarDataUrl={customAvatarUrl}
         backgroundDataUrl={customBgUrl}
         onChangeAvatar={handleUpdateCustomAvatar}
@@ -2168,54 +2161,6 @@ export default function App() {
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 overflow-x-clip">
-        {/* Live Automatic Signal Alert Banner */}
-        {liveBannerAlerts.length > 0 && (
-          <div className="rounded-xl border border-sky-300 dark:border-sky-500/30 bg-white dark:bg-[#111827] shadow-xs dark:shadow-none px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <Bell className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Novas sugestões automáticas geradas pela IA:
-              </span>
-              <div className="flex flex-wrap items-center gap-3">
-                {liveBannerAlerts.map((al) => (
-                  <button
-                    key={al.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCoinId(al.coinId);
-                      setActiveTab('painel');
-                    }}
-                    className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white underline-offset-4 hover:underline"
-                  >
-                    <CryptoLogo
-                      symbol={al.symbol}
-                      coinId={al.coinId}
-                      name={al.name}
-                      size="xs"
-                    />
-                    <span className="font-mono font-semibold">{al.symbol}</span>
-                    <SignalBadge
-                      action={al.action}
-                      rsi14={state?.snapshots[al.coinId]?.indicators.rsi14}
-                      change7dPct={state?.snapshots[al.coinId]?.change7dPct}
-                      headline={al.headline}
-                      compact
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLiveBannerAlerts([])}
-              className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-              aria-label="Dispensar aviso"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
         {/* Error banner */}
         {error && (
           <div className="rounded-xl border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
@@ -2240,10 +2185,6 @@ export default function App() {
               <span>
                 {streamConnected ? 'Tempo real ativo (5s)' : 'Sincronizando mercado'}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                Próximo estudo: {countdownLabel}
-              </span>
               {state && (state.portfolio.holdings.length > 0 || state.watchlist.length > 0) && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -2262,12 +2203,6 @@ export default function App() {
                       ? 'Mercado em queda'
                       : 'Mercado neutro'}
                   </span>
-                </>
-              )}
-              {studyStatusMsg && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-sky-700 dark:text-sky-400 font-medium">{studyStatusMsg}</span>
                 </>
               )}
             </div>
@@ -2394,585 +2329,13 @@ export default function App() {
           </div>
         ) : state ? (
           <>
-            {/* 4-column Summary KPI Strip (only on Painel Principal) */}
+            {/* VIEW 1: PAINEL PRINCIPAL — Top 100 Criptomoedas por Market Cap ao Vivo */}
             {activeTab === 'painel' && (
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="rounded-xl border rd-card-cyan shadow-xs dark:shadow-none p-4 transition-colors">
-                  <span className="block text-xs text-slate-600 dark:text-slate-400">Ativos monitorados</span>
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                    <span className="text-2xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {state.watchlist.length}
-                    </span>
-                    <span className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                      {counts.hold} em espera
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border rd-card-positive shadow-xs dark:shadow-none p-4 transition-colors">
-                  <span className="block text-xs text-slate-600 dark:text-slate-400">Sinais de compra</span>
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                    <span className="text-2xl font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {counts.buy}
-                    </span>
-                    <span className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                      {state.watchlist
-                        .filter((w) => protectedAnalyses[w.id]?.action === 'COMPRAR')
-                        .map((w) => w.symbol)
-                        .slice(0, 4)
-                        .join(', ') || 'Nenhum momento'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border rd-card-negative shadow-xs dark:shadow-none p-4 transition-colors">
-                  <span className="block text-xs text-slate-600 dark:text-slate-400">Sinais de venda</span>
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                    <span className="text-2xl font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
-                      {counts.sell}
-                    </span>
-                    <span className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                      {state.watchlist
-                        .filter((w) => protectedAnalyses[w.id]?.action === 'VENDER')
-                        .map((w) => w.symbol)
-                        .slice(0, 4)
-                        .join(', ') || 'Nenhum momento'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-4 transition-colors">
-                  <span className="block text-xs text-slate-600 dark:text-slate-400">
-                    Precisão avaliada pela IA
-                  </span>
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                    <span className="text-2xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {state.accuracyStats.accuracyPct !== null
-                        ? `${state.accuracyStats.accuracyPct}%`
-                        : 'Inicial'}
-                    </span>
-                    <span className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                      {state.accuracyStats.totalEvaluated > 0
-                        ? `${state.accuracyStats.hits}/${state.accuracyStats.totalEvaluated} sinais`
-                        : `${state.studyHistory.length} ciclos`}
-                    </span>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* VIEW 1: PAINEL PRINCIPAL */}
-            {activeTab === 'painel' && (
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                {/* Left 8 columns: Watchlist table + Selected Asset Detail */}
-                <div className="xl:col-span-8 space-y-6">
-                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
-                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1 border border-slate-200 dark:border-white/[0.07] max-w-full overflow-x-auto">
-                        {(
-                          [
-                            { id: 'TODOS', label: 'Todos' },
-                            { id: 'COMPRAR', label: 'Comprar' },
-                            { id: 'VENDER', label: 'Vender' },
-                            { id: 'ESPERAR', label: 'Esperar' },
-                          ] as const
-                        ).map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setSignalFilter(tab.id)}
-                            className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                              signalFilter === tab.id
-                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs dark:shadow-none'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-initial">
-                        <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={tableSearch}
-                          onChange={(e) => setTableSearch(e.target.value)}
-                          placeholder="Filtrar moeda..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      {state.watchlist.length === 0 ? (
-                        <div className="p-10 text-center space-y-4">
-                          <BrainCircuit className="w-8 h-8 text-sky-600 dark:text-sky-400 mx-auto" />
-                          <div className="max-w-md mx-auto space-y-1.5">
-                            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                              Nenhum ativo cadastrado ainda
-                            </h2>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                              Adicione suas próprias criptomoedas oficiais ou lance sua carteira para a IA começar a monitorar indicadores e enviar sinais automáticos.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => setAddModalOpen(true)}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 dark:hover:bg-sky-500 text-white transition-colors"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              Adicionar meu primeiro ativo
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openTransactionModal()}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#0B0F17] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
-                            >
-                              <Wallet className="w-3.5 h-3.5" />
-                              Lançar na carteira
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          {/* Mobile stacked cards (< sm) */}
-                          <div className="sm:hidden divide-y divide-slate-200 dark:divide-white/[0.06]">
-                            {filteredAssets.length === 0 ? (
-                              <div className="py-8 px-4 text-center text-xs text-slate-600 dark:text-slate-400">
-                                Nenhum ativo corresponde ao filtro selecionado.
-                              </div>
-                            ) : (
-                              filteredAssets.map((asset) => {
-                                const snap = state.snapshots[asset.id];
-                                const analysis = protectedAnalyses[asset.id];
-                                const isSelected = selectedAsset?.id === asset.id;
-
-                                return (
-                                  <div
-                                    key={asset.id}
-                                    onClick={() => setSelectedCoinId(asset.id)}
-                                    className={`p-3.5 space-y-2.5 cursor-pointer transition-colors ${
-                                      isSelected
-                                        ? 'bg-sky-50 dark:bg-sky-500/[0.08]'
-                                        : 'hover:bg-slate-50 dark:hover:bg-white/[0.025]'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2.5 min-w-0">
-                                        <CryptoLogo
-                                          symbol={asset.symbol}
-                                          coinId={asset.id}
-                                          name={asset.name}
-                                          size="sm"
-                                        />
-                                        <div className="min-w-0">
-                                          <div className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
-                                            {asset.symbol}
-                                          </div>
-                                          <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                                            {asset.name}
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      <div className="text-right font-mono tabular-nums shrink-0">
-                                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                          {snap
-                                            ? formatPrice(
-                                                snap.priceUsd,
-                                                state.settings.currency,
-                                                state.usdBrlRate
-                                              )
-                                            : '—'}
-                                        </div>
-                                        <div
-                                          className={`text-[11px] font-medium ${
-                                            (snap?.change24hPct ?? 0) >= 0
-                                              ? 'text-emerald-700 dark:text-emerald-400'
-                                              : 'text-rose-700 dark:text-rose-400'
-                                          }`}
-                                        >
-                                          {snap ? formatPercent(snap.change24hPct) : '—'} (24h)
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <SignalBadge
-                                          action={analysis?.action}
-                                          rsi14={snap?.indicators.rsi14}
-                                          change7dPct={snap?.change7dPct}
-                                          headline={analysis?.headline}
-                                          compact
-                                        />
-                                        {snap && (
-                                          <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                                            RSI {snap.indicators.rsi14.toFixed(1)}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-2 shrink-0">
-                                        {analysis && (
-                                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                                            {analysis.confidence}%
-                                          </span>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            void handleRemoveAsset(asset.id);
-                                          }}
-                                          title={`Excluir ${asset.symbol} do painel`}
-                                          aria-label={`Excluir ${asset.symbol}`}
-                                          className="p-1.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })
-                            )}
-                          </div>
-
-                          {/* Tablet & desktop table (>= sm) */}
-                          <table className="hidden sm:table w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-200 dark:border-white/[0.06] bg-slate-50/70 dark:bg-transparent text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                                <th className="py-2.5 px-4 lg:px-5">Ativo</th>
-                                <th className="py-2.5 px-3 text-right">Preço</th>
-                                <th className="py-2.5 px-3 text-right">24h</th>
-                                <th className="py-2.5 px-3 hidden md:table-cell">7 dias</th>
-                                <th className="py-2.5 px-3 text-right">RSI (14)</th>
-                                <th className="py-2.5 px-3">Recomendação</th>
-                                <th className="py-2.5 px-3 text-right">Confiança</th>
-                                <th className="py-2.5 px-4 text-right">Excluir</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200/80 dark:divide-white/[0.05] text-sm">
-                              {filteredAssets.length === 0 ? (
-                                <tr>
-                                  <td
-                                    colSpan={8}
-                                    className="py-8 text-center text-xs text-slate-600 dark:text-slate-400"
-                                  >
-                                    Nenhum ativo corresponde ao filtro selecionado.
-                                  </td>
-                                </tr>
-                              ) : (
-                                filteredAssets.map((asset) => {
-                                  const snap = state.snapshots[asset.id];
-                                  const analysis = protectedAnalyses[asset.id];
-                                  const isSelected = selectedAsset?.id === asset.id;
-
-                                  return (
-                                    <tr
-                                      key={asset.id}
-                                      onClick={() => setSelectedCoinId(asset.id)}
-                                      className={`cursor-pointer transition-colors ${
-                                        isSelected
-                                          ? 'bg-sky-50 dark:bg-sky-500/[0.08]'
-                                          : 'hover:bg-slate-50 dark:hover:bg-white/[0.025]'
-                                      }`}
-                                    >
-                                      <td className="py-3 px-4 lg:px-5">
-                                        <div className="flex items-center gap-2.5">
-                                          <CryptoLogo
-                                            symbol={asset.symbol}
-                                            coinId={asset.id}
-                                            name={asset.name}
-                                            size="sm"
-                                          />
-                                          <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100 shrink-0">
-                                            {asset.symbol}
-                                          </span>
-                                          <span className="text-xs text-slate-600 dark:text-slate-300 truncate max-w-[120px]">
-                                            {asset.name}
-                                          </span>
-                                        </div>
-                                      </td>
-                                      <td className="py-3 px-3 text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
-                                        {snap
-                                          ? formatPrice(
-                                              snap.priceUsd,
-                                              state.settings.currency,
-                                              state.usdBrlRate
-                                            )
-                                          : '—'}
-                                      </td>
-                                      <td
-                                        className={`py-3 px-3 text-right font-mono text-xs font-medium tabular-nums whitespace-nowrap ${
-                                          (snap?.change24hPct ?? 0) >= 0
-                                            ? 'text-emerald-700 dark:text-emerald-400'
-                                            : 'text-rose-700 dark:text-rose-400'
-                                        }`}
-                                      >
-                                        {snap ? formatPercent(snap.change24hPct) : '—'}
-                                      </td>
-                                      <td className="py-3 px-3 hidden md:table-cell">
-                                        <Sparkline
-                                          data={snap?.sparkline7d ?? []}
-                                          positive={(snap?.change7dPct ?? 0) >= 0}
-                                        />
-                                      </td>
-                                      <td className="py-3 px-3 text-right font-mono text-xs tabular-nums">
-                                        {snap ? (
-                                          <span
-                                            className={
-                                              snap.indicators.rsi14 <= 32
-                                                ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                                                : snap.indicators.rsi14 >= 68
-                                                ? 'text-rose-700 dark:text-rose-400 font-semibold'
-                                                : 'text-slate-700 dark:text-slate-300'
-                                            }
-                                          >
-                                            {snap.indicators.rsi14.toFixed(1)}
-                                          </span>
-                                        ) : (
-                                          '—'
-                                        )}
-                                      </td>
-                                      <td className="py-3 px-3">
-                                        <SignalBadge
-                                          action={analysis?.action}
-                                          rsi14={snap?.indicators.rsi14}
-                                          change7dPct={snap?.change7dPct}
-                                          headline={analysis?.headline}
-                                          compact
-                                        />
-                                      </td>
-                                      <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums">
-                                        {analysis ? `${analysis.confidence}%` : '—'}
-                                      </td>
-                                      <td className="py-3 px-4 text-right">
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            void handleRemoveAsset(asset.id);
-                                          }}
-                                          title={`Excluir ${asset.symbol} do painel`}
-                                          aria-label={`Excluir ${asset.symbol}`}
-                                          className="p-1.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })
-                              )}
-                            </tbody>
-                          </table>
-                        </>
-                      )}
-                    </div>
-                  </section>
-
-                  {/* Deep dive for selected coin */}
-                  {selectedAsset && (
-                    <AssetDetailPanel
-                      asset={selectedAsset}
-                      snapshot={state.snapshots[selectedAsset.id]}
-                      analysis={protectedAnalyses[selectedAsset.id]}
-                      holding={state.portfolio.holdings.find(
-                        (h) => h.coinId === selectedAsset.id
-                      )}
-                      currency={state.settings.currency}
-                      usdBrlRate={state.usdBrlRate}
-                      isStudying={state.isStudying}
-                      canRemove={true}
-                      onStudySingle={(coinId) => handleRunStudy(coinId)}
-                      onRemoveAsset={handleRemoveAsset}
-                      onAddTransaction={(coinId) => openTransactionModal(coinId)}
-                      onCreateTrigger={(coinId) => openTriggerModal(coinId)}
-                      onOpenLiveChart={() =>
-                        setInspectedAsset({
-                          coinId: selectedAsset.id,
-                          symbol: selectedAsset.symbol,
-                          name: selectedAsset.name,
-                        })
-                      }
-                    />
-                  )}
-                </div>
-
-                {/* Right 4 columns: Automatic Suggestions Feed + Quick Study Summary */}
-                <aside className="xl:col-span-4 space-y-6">
-                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          Sugestões automáticas
-                        </h2>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                          Sinais emitidos quando a IA detecta ponto de ação
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        {counts.unread > 0 && (
-                          <button
-                            type="button"
-                            onClick={handleMarkAlertsRead}
-                            className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 whitespace-nowrap"
-                          >
-                            Marcar lidas
-                          </button>
-                        )}
-                        {state.alerts.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => void handleClearAlerts()}
-                            className="text-xs font-medium text-rose-700 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 whitespace-nowrap"
-                          >
-                            Limpar
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="divide-y divide-slate-200 dark:divide-white/[0.06] max-h-[540px] overflow-y-auto">
-                      {state.alerts.length === 0 ? (
-                        <div className="p-6 text-center space-y-2">
-                          <Clock className="w-5 h-5 text-slate-400 dark:text-slate-500 mx-auto" />
-                          <p className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-                            Nenhum alerta emitido ainda
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            Adicione suas moedas e clique em &quot;Estudar agora&quot; para gerar recomendações.
-                          </p>
-                        </div>
-                      ) : (
-                        state.alerts.slice(0, 14).map((alert) => (
-                          <div
-                            key={alert.id}
-                            className={`flex items-start gap-2 px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-white/[0.025] transition-colors ${
-                              !alert.read ? 'bg-sky-50/70 dark:bg-sky-500/[0.04]' : ''
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCoinId(alert.coinId)}
-                              className="flex-1 text-left space-y-1.5 min-w-0"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <CryptoLogo
-                                    symbol={alert.symbol}
-                                    coinId={alert.coinId}
-                                    name={alert.name}
-                                    size="xs"
-                                  />
-                                  <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
-                                    {alert.symbol}
-                                  </span>
-                                  <SignalBadge
-                                    action={alert.action}
-                                    rsi14={state.snapshots[alert.coinId]?.indicators.rsi14}
-                                    change7dPct={state.snapshots[alert.coinId]?.change7dPct}
-                                    headline={alert.headline}
-                                    compact
-                                  />
-                                </div>
-                                <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
-                                  {formatRelativeTime(alert.createdAt)}
-                                </span>
-                              </div>
-
-                              <p className="text-xs font-medium text-slate-800 dark:text-slate-200 leading-snug">
-                                {alert.headline}
-                              </p>
-
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                                <span>
-                                  {formatPrice(
-                                    alert.priceAtSignalUsd,
-                                    state.settings.currency,
-                                    state.usdBrlRate
-                                  )}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span>Conf. {alert.confidence}%</span>
-                                <span aria-hidden="true">·</span>
-                                {renderOutcomeText(alert)}
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteAlert(alert.id)}
-                              title="Excluir alerta"
-                              aria-label="Excluir alerta"
-                              className="p-1 rounded text-slate-400 dark:text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 transition-colors shrink-0 mt-0.5"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </section>
-
-                  {/* Compact Latest Auto-Study Cycle Summary */}
-                  <section className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
-                        <BrainCircuit className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                        Último ciclo autônomo
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('autoestudo')}
-                        className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 whitespace-nowrap"
-                      >
-                        Ver histórico
-                      </button>
-                    </div>
-
-                    {state.studyHistory[0] ? (
-                      <div className="space-y-2.5">
-                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {state.studyHistory[0].marketSummary}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                          <span>
-                            Concluído às {formatTimeClock(state.studyHistory[0].completedAt)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{state.studyHistory[0].assetsStudied} ativos</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{state.studyHistory[0].alertsEmitted} alertas</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        O primeiro ciclo automático está sendo preparado.
-                      </p>
-                    )}
-
-                    <div className="pt-2 border-t border-slate-200 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-600 dark:text-slate-400">
-                        Frequência: a cada {state.settings.intervalMinutes} min
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateSettings({
-                            autoStudyEnabled: !state.settings.autoStudyEnabled,
-                          })
-                        }
-                        className="text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 font-medium whitespace-nowrap"
-                      >
-                        {state.settings.autoStudyEnabled ? 'Pausar' : 'Ativar'}
-                      </button>
-                    </div>
-                  </section>
-                </aside>
-              </div>
+              <Top100MarketView
+                currency={state.settings.currency}
+                usdBrlRate={state.usdBrlRate}
+                onInspectAsset={(asset) => setInspectedAsset(asset)}
+              />
             )}
 
             {/* VIEW: MONITOR DE COTAÇÕES (Cards Fracionados em Tempo Real 5s) */}
@@ -2988,8 +2351,14 @@ export default function App() {
                 onOpenAddAsset={() => setAddModalOpen(true)}
                 onLaunchGain={(coinId) => openTransactionModal(coinId, 'ganho')}
                 onSelectAsset={(coinId) => {
-                  setSelectedCoinId(coinId);
-                  setActiveTab('painel');
+                  const found =
+                    monitorAssets.find((a) => a.id === coinId) ||
+                    state.watchlist.find((a) => a.id === coinId);
+                  setInspectedAsset({
+                    coinId,
+                    symbol: found?.symbol || coinId.toUpperCase(),
+                    name: found?.name || coinId,
+                  });
                 }}
               />
             )}
@@ -3010,11 +2379,16 @@ export default function App() {
                 onClearTransactions={handleClearPortfolioTransactions}
                 onRenamePortfolio={handleRenamePortfolio}
                 onSelectAssetForAI={(coinId) => {
-                  setSelectedCoinId(coinId);
-                  setActiveTab('painel');
+                  const found =
+                    state.portfolio.holdings.find((h) => h.coinId === coinId) ||
+                    state.watchlist.find((w) => w.id === coinId);
+                  setInspectedAsset({
+                    coinId,
+                    symbol: found?.symbol || coinId.toUpperCase(),
+                    name: found?.name || coinId,
+                  });
                 }}
                 onInspectAsset={(asset) => setInspectedAsset(asset)}
-                onOpenCreateTrigger={(coinId) => openTriggerModal(coinId)}
                 onOpenHistoryPage={(coinFilter) => {
                   setHistoryCoinFilter(coinFilter || 'ALL');
                   setActiveTab('historico');
@@ -3039,11 +2413,16 @@ export default function App() {
                 onClearTransactions={handleClearPortfolioTransactions}
                 onRenamePortfolio={handleRenamePortfolio}
                 onSelectAssetForAI={(coinId) => {
-                  setSelectedCoinId(coinId);
-                  setActiveTab('painel');
+                  const found =
+                    state.portfolio.holdings.find((h) => h.coinId === coinId) ||
+                    state.watchlist.find((w) => w.id === coinId);
+                  setInspectedAsset({
+                    coinId,
+                    symbol: found?.symbol || coinId.toUpperCase(),
+                    name: found?.name || coinId,
+                  });
                 }}
                 onInspectAsset={(asset) => setInspectedAsset(asset)}
-                onOpenCreateTrigger={(coinId) => openTriggerModal(coinId)}
               />
             )}
 
@@ -3187,23 +2566,15 @@ export default function App() {
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setSelectedCoinId(asset.id);
-                                      setActiveTab('painel');
+                                      setInspectedAsset({
+                                        coinId: asset.id,
+                                        symbol: asset.symbol,
+                                        name: asset.name,
+                                      });
                                     }}
                                     className="px-2.5 py-1 rounded border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
                                   >
-                                    Detalhes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={state.isStudying}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRunStudy(asset.id);
-                                    }}
-                                    className="px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-600/20 border border-sky-300 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 font-medium disabled:opacity-50"
-                                  >
-                                    Estudar
+                                    Gráfico
                                   </button>
                                   <button
                                     type="button"
@@ -3323,23 +2694,15 @@ export default function App() {
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setSelectedCoinId(asset.id);
-                                        setActiveTab('painel');
+                                        setInspectedAsset({
+                                          coinId: asset.id,
+                                          symbol: asset.symbol,
+                                          name: asset.name,
+                                        });
                                       }}
                                       className="px-2.5 py-1 rounded border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
                                     >
-                                      Detalhes
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={state.isStudying}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleRunStudy(asset.id);
-                                      }}
-                                      className="px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-600/20 border border-sky-300 dark:border-sky-500/30 hover:bg-sky-100 dark:hover:bg-sky-600/30 text-sky-700 dark:text-sky-300 font-medium transition-colors disabled:opacity-50"
-                                    >
-                                      Estudar
+                                      Gráfico
                                     </button>
                                     <button
                                       type="button"
@@ -3366,378 +2729,6 @@ export default function App() {
               </section>
             )}
 
-            {/* VIEW 3: AUTOESTUDO & MEMÓRIA DA IA */}
-            {activeTab === 'autoestudo' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-7 rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
-                  <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        Histórico de estudos autônomos
-                      </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                        A cada ciclo, a IA compara previsões anteriores com o preço real antes de emitir novos pareceres.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {state.studyHistory.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => void handleClearStudyHistory()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Limpar histórico
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={state.isStudying || state.watchlist.length === 0}
-                        onClick={() => handleRunStudy()}
-                        className="px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-700 dark:hover:bg-sky-500 text-white disabled:opacity-50 whitespace-nowrap"
-                      >
-                        Executar ciclo
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-200 dark:divide-white/[0.06]">
-                    {state.studyHistory.length === 0 ? (
-                      <div className="p-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                        Nenhum ciclo registrado até o momento. Adicione ativos e clique em &quot;Executar ciclo&quot; para iniciar.
-                      </div>
-                    ) : (
-                      state.studyHistory.map((cycle) => (
-                        <div key={cycle.id} className="p-5 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-2 font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>
-                                {new Date(cycle.completedAt).toLocaleString('pt-BR', {
-                                  day: '2-digit',
-                                  month: '2-digit',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="capitalize">
-                                Gatilho: {cycle.trigger.replace('_', ' ')}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                                {cycle.buySignals} compra · {cycle.sellSignals} venda ·{' '}
-                                {cycle.holdSignals} espera
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteStudyCycle(cycle.id)}
-                                title="Excluir registro de ciclo"
-                                aria-label="Excluir registro de ciclo"
-                                className="p-1 rounded text-slate-400 dark:text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {cycle.marketSummary}
-                          </p>
-                          <div className="flex items-center gap-3 text-[11px] text-slate-500 font-mono tabular-nums">
-                            <span>{cycle.assetsStudied} ativos analisados</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{cycle.alertsEmitted} novos alertas emitidos</span>
-                            {cycle.evaluatedAccuracyPct !== null && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                                  Acerto acumulado: {cycle.evaluatedAccuracyPct}%
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5">
-                  <AutomationSettingsPanel
-                    settings={state.settings}
-                    soundEnabled={soundEnabled}
-                    onToggleSound={() => setSoundEnabled((v) => !v)}
-                    onUpdateSettings={handleUpdateSettings}
-                    onOpenPythonGenerator={() => {
-                      setActiveTab('alertas');
-                      setRightSettingsTab('python24h');
-                    }}
-                    onOpenWhatsAppConfig={() => {
-                      setActiveTab('alertas');
-                      setRightSettingsTab('whatsapp');
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* VIEW 4: CENTRAL DE ALERTAS & GATILHOS WHATSAPP 24H */}
-            {activeTab === 'alertas' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 rounded-lg rd-card-ambient p-1 border shadow-xs dark:shadow-none">
-                    <button
-                      type="button"
-                      onClick={() => setAlertsSubTab('triggers')}
-                      className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        alertsSubTab === 'triggers'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Gatilhos 24h ({(state.triggers ?? []).length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAlertsSubTab('alerts')}
-                      className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        alertsSubTab === 'alerts'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Histórico de Alertas ({state.alerts.length})
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1 rounded-lg rd-card-ambient p-1 border shadow-xs dark:shadow-none">
-                    <button
-                      type="button"
-                      onClick={() => setRightSettingsTab('telegram')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        rightSettingsTab === 'telegram'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Configurar Telegram
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRightSettingsTab('whatsapp')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        rightSettingsTab === 'whatsapp'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Configurar WhatsApp
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRightSettingsTab('python24h')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        rightSettingsTab === 'python24h'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Script Python 24/7
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRightSettingsTab('automacao')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        rightSettingsTab === 'automacao'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Automação IA & Webhook
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  <div className="lg:col-span-7">
-                    {alertsSubTab === 'triggers' ? (
-                      <TriggersPanel
-                        triggers={state.triggers ?? []}
-                        snapshots={state.snapshots}
-                        currency={state.settings.currency}
-                        usdBrlRate={state.usdBrlRate}
-                        whatsappEnabled={Boolean(state.settings.whatsapp?.enabled)}
-                        telegramEnabled={Boolean(state.settings.telegram?.enabled)}
-                        onOpenNewTrigger={() => openTriggerModal()}
-                        onToggleTrigger={handleToggleTrigger}
-                        onUpdateChannels={handleUpdateTriggerChannels}
-                        onResetReference={handleResetTriggerRef}
-                        onDeleteTrigger={handleDeleteTrigger}
-                        onClearTriggers={handleClearTriggers}
-                      />
-                    ) : (
-                      <div className="rounded-xl border rd-card-ambient shadow-xs dark:shadow-none overflow-hidden">
-                        <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                              Registro completo de sugestões ({state.alerts.length})
-                            </h2>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                              Acompanhamento de retorno real desde o momento em que cada sugestão ou gatilho foi disparado.
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {counts.unread > 0 && (
-                              <button
-                                type="button"
-                                onClick={handleMarkAlertsRead}
-                                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 whitespace-nowrap"
-                              >
-                                Marcar todas como lidas
-                              </button>
-                            )}
-                            {state.alerts.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => void handleClearAlerts()}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                Limpar histórico
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="divide-y divide-slate-200 dark:divide-white/[0.06]">
-                          {state.alerts.length === 0 ? (
-                            <div className="p-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                              Sem alertas registrados ainda.
-                            </div>
-                          ) : (
-                            state.alerts.map((alert) => (
-                              <div key={alert.id} className="p-5 space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2.5">
-                                    <CryptoLogo
-                                      symbol={alert.symbol}
-                                      coinId={alert.coinId}
-                                      name={alert.name}
-                                      size="sm"
-                                    />
-                                    <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
-                                      {alert.symbol}
-                                    </span>
-                                    <span className="text-xs text-slate-600 dark:text-slate-400">{alert.name}</span>
-                                    <SignalBadge
-                                      action={alert.action}
-                                      rsi14={state.snapshots[alert.coinId]?.indicators.rsi14}
-                                      change7dPct={state.snapshots[alert.coinId]?.change7dPct}
-                                      headline={alert.headline}
-                                      compact
-                                    />
-                                  </div>
-                                  <div className="flex items-center gap-3">
-                                    <span className="text-xs font-mono text-slate-500 tabular-nums">
-                                      {new Date(alert.createdAt).toLocaleString('pt-BR', {
-                                        day: '2-digit',
-                                        month: '2-digit',
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleDeleteAlert(alert.id)}
-                                      title="Excluir alerta"
-                                      aria-label="Excluir alerta"
-                                      className="p-1 rounded text-slate-400 dark:text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 transition-colors"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                                  {alert.headline}
-                                </p>
-                                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                                  {alert.reason}
-                                </p>
-
-                                <div className="pt-1 flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                                  <span>
-                                    Sinal em{' '}
-                                    {formatPrice(
-                                      alert.priceAtSignalUsd,
-                                      state.settings.currency,
-                                      state.usdBrlRate
-                                    )}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span>
-                                    Alvo{' '}
-                                    {formatPrice(
-                                      alert.targetPriceUsd,
-                                      state.settings.currency,
-                                      state.usdBrlRate
-                                    )}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span>Confiança {alert.confidence}%</span>
-                                  <span aria-hidden="true">·</span>
-                                  {renderOutcomeText(alert)}
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="lg:col-span-5">
-                    {rightSettingsTab === 'whatsapp' ? (
-                      <WhatsAppSettingsPanel
-                        whatsapp={state.settings.whatsapp}
-                        onUpdateSettings={handleUpdateSettings}
-                      />
-                    ) : rightSettingsTab === 'telegram' ? (
-                      <TelegramSettingsPanel
-                        telegram={
-                          state.settings.telegram ?? {
-                            enabled: false,
-                            botToken: '',
-                            chatId: '',
-                            forwardAiSignals: true,
-                          }
-                        }
-                        onUpdateSettings={handleUpdateSettings}
-                      />
-                    ) : rightSettingsTab === 'python24h' ? (
-                      <GitHubActionsPythonPanel
-                        settings={state.settings}
-                        watchlist={state.watchlist}
-                        holdings={state.portfolio.holdings}
-                        triggers={state.triggers ?? []}
-                        onUpdateSettings={handleUpdateSettings}
-                        onSwitchChannelTab={(ch) => setRightSettingsTab(ch)}
-                      />
-                    ) : (
-                      <AutomationSettingsPanel
-                        settings={state.settings}
-                        soundEnabled={soundEnabled}
-                        onToggleSound={() => setSoundEnabled((v) => !v)}
-                        onUpdateSettings={handleUpdateSettings}
-                        onOpenPythonGenerator={() => setRightSettingsTab('python24h')}
-                        onOpenWhatsAppConfig={() => setRightSettingsTab('whatsapp')}
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
           </>
         ) : null}
       </main>
@@ -3777,21 +2768,6 @@ export default function App() {
         />
       )}
 
-      {state && (
-        <AddTriggerModal
-          open={triggerModalOpen}
-          watchlist={state.watchlist}
-          snapshots={state.snapshots}
-          currency={state.settings.currency}
-          usdBrlRate={state.usdBrlRate}
-          whatsappEnabled={Boolean(state.settings.whatsapp?.enabled)}
-          telegramEnabled={Boolean(state.settings.telegram?.enabled)}
-          preselectedCoinId={triggerPreselectedCoinId}
-          onClose={() => setTriggerModalOpen(false)}
-          onSubmit={handleCreateTrigger}
-        />
-      )}
-
       {state && inspectedAsset && (
         <AssetLiveIntelligenceModal
           open={Boolean(inspectedAsset)}
@@ -3807,11 +2783,6 @@ export default function App() {
           usdBrlRate={state.usdBrlRate}
           onClose={() => setInspectedAsset(null)}
           onAddTransaction={(coinId) => openTransactionModal(coinId)}
-          onCreateTrigger={(coinId) => openTriggerModal(coinId)}
-          onOpenInMainPanel={(coinId) => {
-            setSelectedCoinId(coinId);
-            setActiveTab('painel');
-          }}
         />
       )}
       <OfflineIndicator />

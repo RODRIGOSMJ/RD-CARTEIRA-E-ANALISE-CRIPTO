@@ -1,7 +1,5 @@
 import {
   Activity,
-  Bell,
-  BrainCircuit,
   Camera,
   Cloud,
   CloudCheck,
@@ -14,8 +12,6 @@ import {
   LogOut,
   Moon,
   PanelLeftClose,
-  Settings,
-  Sparkles,
   Sun,
   Trash2,
   User as UserIcon,
@@ -31,16 +27,13 @@ export type SidebarNavTab =
   | 'monitor'
   | 'carteira'
   | 'historico'
-  | 'ativos'
-  | 'autoestudo'
-  | 'alertas';
+  | 'ativos';
 
 interface LeftSidebarProps {
   activeTab: SidebarNavTab;
   onSelectTab: (tab: SidebarNavTab) => void;
   hidden: boolean;
   onHide: () => void;
-  unreadAlertsCount: number;
   cloudUser: User | null;
   authReady: boolean;
   authBusy: boolean;
@@ -48,9 +41,6 @@ interface LeftSidebarProps {
   onSignOut: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
-  isStudying: boolean;
-  canStudy: boolean;
-  onRunStudy: () => void;
   avatarDataUrl: string | null;
   backgroundDataUrl: string | null;
   onChangeAvatar: (dataUrl: string | null) => void;
@@ -96,7 +86,6 @@ export function LeftSidebar({
   onSelectTab,
   hidden,
   onHide,
-  unreadAlertsCount,
   cloudUser,
   authReady,
   authBusy,
@@ -104,9 +93,6 @@ export function LeftSidebar({
   onSignOut,
   isDark,
   onToggleTheme,
-  isStudying,
-  canStudy,
-  onRunStudy,
   avatarDataUrl,
   backgroundDataUrl,
   onChangeAvatar,
@@ -131,20 +117,12 @@ export function LeftSidebar({
     id: SidebarNavTab;
     label: string;
     icon: typeof LayoutDashboard;
-    badge?: number;
   }> = [
     { id: 'painel', label: 'Painel', icon: LayoutDashboard },
     { id: 'monitor', label: 'Monitor', icon: Activity },
     { id: 'carteira', label: 'Carteira', icon: Wallet },
     { id: 'historico', label: 'Histórico', icon: History },
     { id: 'ativos', label: 'Ativos', icon: Coins },
-    { id: 'autoestudo', label: 'Estudos', icon: BrainCircuit },
-    {
-      id: 'alertas',
-      label: 'Alertas',
-      icon: Bell,
-      badge: unreadAlertsCount > 0 ? unreadAlertsCount : undefined,
-    },
   ];
 
   async function handleAvatarPick(file?: File | null) {
@@ -235,11 +213,6 @@ export function LeftSidebar({
                             : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
                         }`}
                       />
-                      {item.badge !== undefined && (
-                        <span className="absolute -top-1.5 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-sky-600 dark:bg-cyan-500 text-[8.5px] font-mono font-bold text-white flex items-center justify-center leading-none">
-                          {item.badge > 9 ? '9+' : item.badge}
-                        </span>
-                      )}
                     </div>
                     <span
                       className={`text-[9px] leading-tight text-center truncate max-w-[50px] ${
@@ -254,26 +227,8 @@ export function LeftSidebar({
             </nav>
           </div>
 
-          {/* Bottom Tools (moved from top header): Estudar IA, Tema, App, Nuvem, Config & Avatar */}
+          {/* Bottom Tools: Tema, App, Nuvem & Avatar */}
           <div className="flex flex-col items-center pb-2.5 gap-0.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
-            {/* Estudar agora */}
-            <button
-              type="button"
-              disabled={!canStudy || isStudying}
-              onClick={onRunStudy}
-              title={isStudying ? 'Estudando agora...' : 'Estudar mercado com IA agora'}
-              aria-label="Estudar agora"
-              className="w-full py-1.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-sky-700 dark:text-cyan-300 hover:bg-sky-500/10 disabled:opacity-45 transition-colors"
-            >
-              {isStudying ? (
-                <Loader2 className="w-[15px] h-[15px] animate-spin" />
-              ) : (
-                <Sparkles className="w-[15px] h-[15px]" />
-              )}
-              <span className="text-[9px] font-semibold leading-tight">
-                {isStudying ? 'Lendo' : 'Estudar'}
-              </span>
-            </button>
 
             {/* Theme toggle */}
             <button
@@ -328,21 +283,6 @@ export function LeftSidebar({
                 <span className="text-[9px] font-medium leading-tight">Nuvem</span>
               </button>
             )}
-
-            {/* Configurações */}
-            <button
-              type="button"
-              onClick={() => handleSelectTab('alertas')}
-              title="Configurações & Robô 24/7"
-              className={`w-full py-1.5 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                activeTab === 'alertas'
-                  ? 'text-sky-700 dark:text-cyan-300'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <Settings className="w-[15px] h-[15px]" />
-              <span className="text-[9px] font-medium leading-tight">Config.</span>
-            </button>
 
             {/* User Photo Avatar */}
             <button

@@ -15,6 +15,8 @@ import type {
   SignalAlert,
   StudyCycleSummary,
   TelegramSettings,
+  TopMarketCoin,
+  TopMarketResponse,
   TransactionType,
   TriggerActionHint,
   TriggerConditionType,
@@ -3185,3 +3187,167 @@ export async function apiClearTriggers(): Promise<AppStatePayload> {
     }
   );
 }
+
+function downsampleSparklineClient(values: unknown, targetLen = 28): number[] {
+  if (!Array.isArray(values) || values.length < 2) return [];
+  const nums = values.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0);
+  if (nums.length <= targetLen) return nums;
+  const out: number[] = [];
+  for (let i = 0; i < targetLen; i++) {
+    const idx = Math.round((i / (targetLen - 1)) * (nums.length - 1));
+    out.push(nums[idx]);
+  }
+  return out;
+}
+
+async function fetchTopMarketDirectBrowser(limit = 115): Promise<TopMarketResponse> {
+  const nowIso = new Date().toISOString();
+
+  // 1. CoinGecko direct
+  try {
+    const cgRes = await fetch(
+      `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${limit}&page=1&sparkline=true&price_change_percentage=1h,24h,7d`
+    );
+    if (cgRes.ok) {
+      const data = await cgRes.json();
+      if (Array.isArray(data) && data.length >= 20) {
+        const coins: TopMarketCoin[] = data
+          .filter((row: any) => row && Number(row.market_cap) > 0 && Number(row.current_price) > 0)
+          .sort((a: any, b: any) => Number(b.market_cap) - Number(a.market_cap))
+          .slice(0, limit)
+          .map((row: any, idx: number) => ({
+            id: String(row.id || '').toLowerCase(),
+            symbol: String(row.symbol || '').toUpperCase(),
+            name: String(row.name || row.symbol || ''),
+            image: typeof row.image === 'string' ? row.image : undefined,
+            marketCapRank: idx + 1,
+            priceUsd: Number(row.current_price) || 0,
+            marketCapUsd: Number(row.market_cap) || 0,
+            volume24hUsd: Number(row.total_volume) || 0,
+            circulatingSupply: Number(row.circulating_supply) || 0,
+            change1hPct: Number.isFinite(Number(row.price_change_percentage_1h_in_currency))
+              ? Number(row.price_change_percentage_1h_in_currency)
+              : null,
+            change24hPct: Number.isFinite(Number(row.price_change_percentage_24h))
+              ? Number(row.price_change_percentage_24h)
+              : 0,
+            change7dPct: Number.isFinite(Number(row.price_change_percentage_7d_in_currency))
+              ? Number(row.price_change_percentage_7d_in_currency)
+              : null,
+            sparkline7d: downsampleSparklineClient(row.sparkline_in_7d?.price, 28),
+            high24hUsd: Number.isFinite(Number(row.high_24h)) ? Number(row.high_24h) : null,
+            low24hUsd: Number.isFinite(Number(row.low_24h)) ? Number(row.low_24h) : null,
+            lastUpdated: typeof row.last_updated === 'string' ? row.last_updated : nowIso,
+          }));
+        return { coins, source: 'CoinGecko', updatedAt: nowIso };
+      }
+    }
+  } catch {
+    // continue to next provider
+  }
+
+  // 2. CoinPaprika direct
+  try {
+    const cpRes = await fetch('https://api.coinpaprika.com/v1/tickers?quotes=USD');
+    if (cpRes.ok) {
+      const data = await cpRes.json();
+      if (Array.isArray(data) && data.length >= 20) {
+        const coins: TopMarketCoin[] = data
+          .filter((row: any) => row && row.rank > 0 && Number(row.quotes?.USD?.market_cap) > 0)
+          .sort((a: any, b: any) => Number(b.quotes.USD.market_cap) - Number(a.quotes.USD.market_cap))
+          .slice(0, limit)
+          .map((row: any, idx: number) => {
+            const q = row.quotes.USD;
+            const slug = String(row.id || '');
+            const cleanId = slug.includes('-') ? slug.split('-').slice(1).join('-') : slug;
+            return {
+              id: cleanId.toLowerCase(),
+              symbol: String(row.symbol || '').toUpperCase(),
+              name: String(row.name || row.symbol || ''),
+              image: `https://static.coinpaprika.com/coin/${encodeURIComponent(slug)}/logo.png`,
+              marketCapRank: idx + 1,
+              priceUsd: Number(q.price) || 0,
+              marketCapUsd: Number(q.market_cap) || 0,
+              volume24hUsd: Number(q.volume_24h) || 0,
+              circulatingSupply: Number(row.circulating_supply || row.total_supply) || 0,
+              change1hPct: Number.isFinite(Number(q.percent_change_1h))
+                ? Number(q.percent_change_1h)
+                : null,
+              change24hPct: Number.isFinite(Number(q.percent_change_24h))
+                ? Number(q.percent_change_24h)
+                : 0,
+              change7dPct: Number.isFinite(Number(q.percent_change_7d))
+                ? Number(q.percent_change_7d)
+                : null,
+              sparkline7d: [],
+              high24hUsd: null,
+              low24hUsd: null,
+              lastUpdated: typeof row.last_updated === 'string' ? row.last_updated : nowIso,
+            };
+          });
+        return { coins, source: 'CoinPaprika', updatedAt: nowIso };
+      }
+    }
+  } catch {
+    // continue to next provider
+  }
+
+  // 3. CoinCap direct
+  const ccRes = await fetch(`https://api.coincap.io/v2/assets?limit=${limit}`);
+  if (!ccRes.ok) {
+    throw new Error('Não foi possível carregar as cotações do Top 100 agora.');
+  }
+  const ccJson = await ccRes.json();
+  const rows = Array.isArray(ccJson?.data) ? ccJson.data : [];
+  const coins: TopMarketCoin[] = rows
+    .filter((row: any) => row && Number(row.marketCapUsd) > 0 && Number(row.priceUsd) > 0)
+    .sort((a: any, b: any) => Number(b.marketCapUsd) - Number(a.marketCapUsd))
+    .slice(0, limit)
+    .map((row: any, idx: number) => ({
+      id: String(row.id || '').toLowerCase(),
+      symbol: String(row.symbol || '').toUpperCase(),
+      name: String(row.name || row.symbol || ''),
+      image: undefined,
+      marketCapRank: idx + 1,
+      priceUsd: Number(row.priceUsd) || 0,
+      marketCapUsd: Number(row.marketCapUsd) || 0,
+      volume24hUsd: Number(row.volumeUsd24Hr) || 0,
+      circulatingSupply: Number(row.supply) || 0,
+      change1hPct: null,
+      change24hPct: Number.isFinite(Number(row.changePercent24Hr))
+        ? Number(row.changePercent24Hr)
+        : 0,
+      change7dPct: null,
+      sparkline7d: [],
+      high24hUsd: null,
+      low24hUsd: null,
+      lastUpdated: nowIso,
+    }));
+  if (coins.length === 0) {
+    throw new Error('Nenhum ativo encontrado no momento.');
+  }
+  return { coins, source: 'CoinCap', updatedAt: nowIso };
+}
+
+export async function apiGetTopMarketCoins(
+  forceRefresh = false,
+  limit = 115
+): Promise<TopMarketResponse> {
+  try {
+    const query = `?limit=${limit}${forceRefresh ? '&refresh=1' : ''}`;
+    const res = await fetch(`/api/market/top100${query}`, {
+      headers: { Accept: 'application/json' },
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const json = (await res.json()) as TopMarketResponse;
+      if (Array.isArray(json?.coins) && json.coins.length >= 20) {
+        return json;
+      }
+    }
+  } catch {
+    // fallback directly to browser market APIs
+  }
+  return fetchTopMarketDirectBrowser(limit);
+}
+

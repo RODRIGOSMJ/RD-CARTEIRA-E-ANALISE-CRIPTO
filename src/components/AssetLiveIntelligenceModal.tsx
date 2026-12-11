@@ -55,8 +55,8 @@ interface AssetLiveIntelligenceModalProps {
   usdBrlRate: number;
   onClose: () => void;
   onAddTransaction: (coinId: string) => void;
-  onCreateTrigger: (coinId: string) => void;
-  onOpenInMainPanel: (coinId: string) => void;
+  onCreateTrigger?: (coinId: string) => void;
+  onOpenInMainPanel?: (coinId: string) => void;
 }
 
 const CHART_RANGES: Array<{ id: AssetChartRange; label: string; intervalMs: number }> = [
@@ -679,14 +679,16 @@ export function AssetLiveIntelligenceModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onCreateTrigger(coinId)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition-colors"
-            >
-              <BellRing className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Gatilho</span>
-            </button>
+            {onCreateTrigger && (
+              <button
+                type="button"
+                onClick={() => onCreateTrigger(coinId)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition-colors"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Gatilho</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onAddTransaction(coinId)}
@@ -695,17 +697,19 @@ export function AssetLiveIntelligenceModal({
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Lançar</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenInMainPanel(coinId);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-300 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 transition-colors"
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Painel IA</span>
-            </button>
+            {onOpenInMainPanel && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenInMainPanel(coinId);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-300 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 transition-colors"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Painel IA</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

@@ -2,7 +2,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
-  BellRing,
   ChevronUp,
   Download,
   Eye,
@@ -46,7 +45,7 @@ interface PortfolioViewProps {
   onRenamePortfolio: (name: string) => Promise<void>;
   onSelectAssetForAI: (coinId: string) => void;
   onInspectAsset?: (asset: { coinId: string; symbol: string; name: string }) => void;
-  onOpenCreateTrigger: (coinId: string) => void;
+  onOpenCreateTrigger?: (coinId: string) => void;
   viewMode?: 'wallet' | 'history';
   initialTxCoinFilter?: string;
   onOpenHistoryPage?: (coinFilter?: string) => void;
@@ -1615,14 +1614,6 @@ export function PortfolioView({
                           )}
                           <button
                             type="button"
-                            onClick={() => onOpenCreateTrigger(h.coinId)}
-                            title={`Criar gatilho 24h em ${h.symbol}`}
-                            className="p-1.5 rounded-md border border-emerald-300 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          >
-                            <BellRing className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
                             onClick={() => onOpenAddTransaction(h.coinId)}
                             title={`Nova transação em ${h.symbol}`}
                             className="p-1.5 rounded-md border border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-200"
@@ -1834,14 +1825,6 @@ export function PortfolioView({
                                   Histórico ({coinTxs.length})
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => onOpenCreateTrigger(h.coinId)}
-                                title={`Criar gatilho 24h em ${h.symbol}`}
-                                className="p-1.5 rounded-md border border-emerald-300 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition-colors"
-                              >
-                                <BellRing className="w-3.5 h-3.5" />
-                              </button>
                               <button
                                 type="button"
                                 onClick={() => onOpenAddTransaction(h.coinId)}

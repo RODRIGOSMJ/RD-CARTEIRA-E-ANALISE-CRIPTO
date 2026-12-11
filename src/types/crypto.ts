@@ -307,3 +307,29 @@ export interface AssetIntelligenceReport {
   groundingSources: AssetGroundingSource[];
 }
 
+export interface TopMarketCoin {
+  id: string;
+  symbol: string;
+  name: string;
+  image?: string;
+  marketCapRank: number;
+  priceUsd: number;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  circulatingSupply: number;
+  change1hPct: number | null;
+  change24hPct: number;
+  change7dPct: number | null;
+  sparkline7d: number[];
+  high24hUsd: number | null;
+  low24hUsd: number | null;
+  lastUpdated: string;
+}
+
+export interface TopMarketResponse {
+  coins: TopMarketCoin[];
+  source: string;
+  updatedAt: string;
+}
+
+

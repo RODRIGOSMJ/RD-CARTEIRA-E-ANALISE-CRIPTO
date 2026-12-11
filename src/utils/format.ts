@@ -72,6 +72,12 @@ export function formatCompactVolume(
   const converted = currency === 'BRL' ? valueUsd * usdBrlRate : valueUsd;
   const prefix = currency === 'BRL' ? 'R$ ' : 'US$ ';
 
+  if (converted >= 1e12) {
+    return `${prefix}${(converted / 1e12).toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} T`;
+  }
   if (converted >= 1e9) {
     return `${prefix}${(converted / 1e9).toLocaleString('pt-BR', {
       minimumFractionDigits: 2,
@@ -91,6 +97,23 @@ export function formatCompactVolume(
     })} K`;
   }
   return formatPrice(valueUsd, currency, usdBrlRate);
+}
+
+export function formatCompactSupply(amount: number, symbol: string): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '—';
+  let formatted: string;
+  if (amount >= 1e12) {
+    formatted = `${(amount / 1e12).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} T`;
+  } else if (amount >= 1e9) {
+    formatted = `${(amount / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} B`;
+  } else if (amount >= 1e6) {
+    formatted = `${(amount / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} M`;
+  } else if (amount >= 1e3) {
+    formatted = `${(amount / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} K`;
+  } else {
+    formatted = amount.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  }
+  return `${formatted} ${symbol.toUpperCase()}`;
 }
 
 export function formatPercent(pct: number | undefined | null): string {
