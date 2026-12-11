@@ -17,6 +17,7 @@ import type {
   WatchlistAsset,
   WhatsAppSettings,
 } from './src/types/crypto.ts';
+import { fetchMarketSentiment } from './api/market/sentiment.ts';
 import { fetchTopMarketCoins } from './api/market/top100.ts';
 import {
   dispatchWebhookNotification,
@@ -1145,6 +1146,19 @@ async function startServer() {
     }
   });
 
+  app.get('/api/market/sentiment', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === '1';
+      const payload = await fetchMarketSentiment(forceRefresh);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(payload);
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'Erro ao carregar índices de sentimento do mercado.',
+      });
+    }
+  });
+
   app.post('/api/market/snapshots', async (req, res) => {
     try {
       const assets = Array.isArray(req.body?.assets) ? (req.body.assets as WatchlistAsset[]) : [];
@@ -1352,10 +1366,27 @@ async function startServer() {
 
   // Vite dev middleware or production static build
   if (process.env.NODE_ENV !== 'production') {
+    process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Prevent Vite client from dialing an unreachable port 24678 HMR WebSocket behind the proxy
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) return next();
+        const patched = result.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR WebSocket disabled */'
+        );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(patched);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

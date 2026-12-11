@@ -5,6 +5,7 @@ import type {
   AssetChartRange,
   AssetIntelligenceReport,
   ChartPoint,
+  MarketSentiment,
   MarketSnapshot,
   PortfolioHistoryPoint,
   PortfolioHolding,
@@ -3350,4 +3351,115 @@ export async function apiGetTopMarketCoins(
   }
   return fetchTopMarketDirectBrowser(limit);
 }
+
+const EXCLUDED_ALT_SYMBOLS_CLIENT = new Set([
+  'BTC', 'USDT', 'USDC', 'DAI', 'FDUSD', 'TUSD', 'USDP', 'USDD', 'PYUSD', 'USDE',
+  'USD1', 'RLUSD', 'BUSD', 'FRAX', 'SUSDE', 'SUSDS', 'USDS', 'BSC-USD', 'USDT0',
+  'WBTC', 'WETH', 'STETH', 'WSTETH', 'WEETH', 'CBETH', 'CBBTC', 'BTCB', 'RETH',
+  'BETH', 'METH', 'FBTC', 'TBTC', 'SOLVBTC', 'LBTC', 'JITOSOL', 'BNSOL', 'MSOL',
+  'PAXG', 'XAUT', 'WBNB',
+]);
+
+function labelFearGreedPt(v: number): string {
+  if (v <= 24) return 'Medo extremo';
+  if (v <= 44) return 'Medo';
+  if (v <= 55) return 'Neutro';
+  if (v <= 74) return 'Ganância';
+  return 'Ganância extrema';
+}
+
+function labelAltcoinSeasonPt(v: number): string {
+  if (v <= 25) return 'Temporada BTC';
+  if (v >= 75) return 'Altcoin Season';
+  return 'Neutro';
+}
+
+export async function apiGetMarketSentiment(forceRefresh = false): Promise<MarketSentiment> {
+  try {
+    const res = await fetch(`/api/market/sentiment${forceRefresh ? '?refresh=1' : ''}`, {
+      headers: { Accept: 'application/json' },
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const json = (await res.json()) as MarketSentiment;
+      if (json && (json.fearGreed || json.altcoinSeason)) {
+        return json;
+      }
+    }
+  } catch {
+    // fall through to direct browser requests
+  }
+
+  let fearGreed: MarketSentiment['fearGreed'] = null;
+  let altcoinSeason: MarketSentiment['altcoinSeason'] = null;
+
+  await Promise.all([
+    (async () => {
+      try {
+        const res = await fetch('https://api.alternative.me/fng/?limit=2');
+        if (!res.ok) return;
+        const json = await res.json();
+        const latest = json?.data?.[0];
+        const raw = Number(latest?.value);
+        if (!Number.isFinite(raw)) return;
+        const value = Math.max(0, Math.min(100, Math.round(raw)));
+        const prev = Number(json?.data?.[1]?.value);
+        fearGreed = {
+          value,
+          previousValue: Number.isFinite(prev) ? Math.max(0, Math.min(100, Math.round(prev))) : null,
+          labelPt: labelFearGreedPt(value),
+          updatedAt: new Date().toISOString(),
+        };
+      } catch {
+        // ignore
+      }
+    })(),
+    (async () => {
+      try {
+        const res = await fetch('https://api.coinpaprika.com/v1/tickers?quotes=USD');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!Array.isArray(data)) return;
+        const btc = data.find(
+          (c: any) => String(c?.symbol || '').toUpperCase() === 'BTC' && Number(c?.rank) === 1
+        );
+        const btc30 = Number(btc?.quotes?.USD?.percent_change_30d);
+        if (!Number.isFinite(btc30)) return;
+        const alts = data
+          .filter((c: any) => {
+            const sym = String(c?.symbol || '').toUpperCase();
+            return (
+              Number(c?.rank) > 0 &&
+              sym &&
+              !EXCLUDED_ALT_SYMBOLS_CLIENT.has(sym) &&
+              Number(c?.quotes?.USD?.market_cap) > 0 &&
+              Number.isFinite(Number(c?.quotes?.USD?.percent_change_30d))
+            );
+          })
+          .sort((a: any, b: any) => Number(b.quotes.USD.market_cap) - Number(a.quotes.USD.market_cap))
+          .slice(0, 90);
+        if (alts.length < 20) return;
+        const beat = alts.filter((c: any) => Number(c.quotes.USD.percent_change_30d) > btc30).length;
+        const value = Math.max(0, Math.min(100, Math.round((beat / alts.length) * 100)));
+        altcoinSeason = {
+          value,
+          outperformingCount: beat,
+          totalEvaluated: alts.length,
+          btcChangePct: btc30,
+          periodLabel: '30d',
+          labelPt: labelAltcoinSeasonPt(value),
+        };
+      } catch {
+        // ignore
+      }
+    })(),
+  ]);
+
+  return {
+    fearGreed,
+    altcoinSeason,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 

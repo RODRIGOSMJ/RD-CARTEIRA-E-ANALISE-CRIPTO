@@ -332,4 +332,27 @@ export interface TopMarketResponse {
   updatedAt: string;
 }
 
+export interface FearGreedIndex {
+  value: number;
+  previousValue: number | null;
+  labelPt: string;
+  updatedAt: string;
+}
+
+export interface AltcoinSeasonIndex {
+  value: number;
+  outperformingCount: number;
+  totalEvaluated: number;
+  btcChangePct: number;
+  periodLabel: '30d' | '7d';
+  labelPt: string;
+}
+
+export interface MarketSentiment {
+  fearGreed: FearGreedIndex | null;
+  altcoinSeason: AltcoinSeasonIndex | null;
+  updatedAt: string;
+}
+
+
 

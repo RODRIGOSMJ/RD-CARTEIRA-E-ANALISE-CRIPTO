@@ -55,8 +55,8 @@
       "createdAt": "2026-11-15T00:51:38.911Z",
       "read": false,
       "outcome": "neutro",
-      "evaluatedReturnPct": -12.48,
-      "evaluatedAt": "2026-12-10T01:31:12.644Z"
+      "evaluatedReturnPct": -17.9,
+      "evaluatedAt": "2026-12-11T23:00:40.539Z"
     },
     {
       "id": "alert_solana_1794700752736_35h1",
@@ -74,8 +74,8 @@
       "createdAt": "2026-11-14T23:59:12.736Z",
       "read": false,
       "outcome": "erro",
-      "evaluatedReturnPct": -13.25,
-      "evaluatedAt": "2026-12-10T01:31:12.644Z"
+      "evaluatedReturnPct": -18.63,
+      "evaluatedAt": "2026-12-11T23:00:40.539Z"
     }
   ],
   "priceTriggers": [],

@@ -1,9 +1,7 @@
 import {
-  Activity,
   Camera,
   Cloud,
   CloudCheck,
-  Coins,
   History,
   ImagePlus,
   LayoutDashboard,
@@ -24,10 +22,8 @@ import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 export type SidebarNavTab =
   | 'painel'
-  | 'monitor'
   | 'carteira'
-  | 'historico'
-  | 'ativos';
+  | 'historico';
 
 interface LeftSidebarProps {
   activeTab: SidebarNavTab;
@@ -119,10 +115,8 @@ export function LeftSidebar({
     icon: typeof LayoutDashboard;
   }> = [
     { id: 'painel', label: 'Painel', icon: LayoutDashboard },
-    { id: 'monitor', label: 'Monitor', icon: Activity },
     { id: 'carteira', label: 'Carteira', icon: Wallet },
     { id: 'historico', label: 'Histórico', icon: History },
-    { id: 'ativos', label: 'Ativos', icon: Coins },
   ];
 
   async function handleAvatarPick(file?: File | null) {

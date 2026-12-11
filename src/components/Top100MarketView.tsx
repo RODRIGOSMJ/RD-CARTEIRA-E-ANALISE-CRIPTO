@@ -9,8 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiGetTopMarketCoins } from '../services/apiClient.ts';
-import type { TopMarketCoin } from '../types/crypto.ts';
+import { apiGetMarketSentiment, apiGetTopMarketCoins } from '../services/apiClient.ts';
+import type { MarketSentiment, TopMarketCoin } from '../types/crypto.ts';
 import {
   formatCompactSupply,
   formatCompactVolume,
@@ -120,6 +120,95 @@ function PctCell({ value }: { value: number | null }) {
   );
 }
 
+const FNG_SEGMENTS: Array<{ from: number; to: number; color: string }> = [
+  { from: 0, to: 17.5, color: '#EA3943' },
+  { from: 21, to: 38, color: '#EA8C00' },
+  { from: 41.5, to: 58.5, color: '#F3D42F' },
+  { from: 62, to: 79, color: '#93D900' },
+  { from: 82.5, to: 100, color: '#16C784' },
+];
+
+function arcPoint(val: number, cx: number, cy: number, r: number) {
+  const clamped = Math.max(0, Math.min(100, val));
+  const rad = Math.PI * (1 - clamped / 100);
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy - r * Math.sin(rad),
+  };
+}
+
+function describeArcSegment(from: number, to: number, cx: number, cy: number, r: number) {
+  const start = arcPoint(from, cx, cy, r);
+  const end = arcPoint(to, cx, cy, r);
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 0 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+function fearGreedTextColor(value: number): string {
+  if (value <= 24) return 'text-rose-600 dark:text-rose-400';
+  if (value <= 44) return 'text-amber-600 dark:text-amber-400';
+  if (value <= 55) return 'text-yellow-600 dark:text-yellow-300';
+  if (value <= 74) return 'text-lime-600 dark:text-lime-400';
+  return 'text-emerald-600 dark:text-emerald-400';
+}
+
+function FearGreedGauge({ value }: { value: number }) {
+  const cx = 60;
+  const cy = 54;
+  const r = 42;
+  const dot = arcPoint(value, cx, cy, r);
+  return (
+    <svg
+      viewBox="0 0 120 62"
+      className="w-[88px] h-[46px] shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      {FNG_SEGMENTS.map((seg) => (
+        <path
+          key={seg.from}
+          d={describeArcSegment(seg.from, seg.to, cx, cy, r)}
+          fill="none"
+          stroke={seg.color}
+          strokeWidth="6.5"
+          strokeLinecap="round"
+        />
+      ))}
+      <circle
+        cx={dot.x}
+        cy={dot.y}
+        r="5.2"
+        className="fill-white stroke-slate-900 dark:stroke-[#0D131E]"
+        strokeWidth="2.2"
+      />
+      <text
+        x={cx}
+        y={cy - 4}
+        textAnchor="middle"
+        className="fill-slate-900 dark:fill-white font-mono font-bold text-[19px]"
+      >
+        {value}
+      </text>
+    </svg>
+  );
+}
+
+function AltcoinSeasonBar({ value }: { value: number }) {
+  const clamped = Math.max(0, Math.min(100, value));
+  return (
+    <div className="relative flex-1 flex items-center h-4 min-w-[96px]" aria-hidden="true">
+      <div className="w-full h-2 rounded-full overflow-hidden flex">
+        <span className="h-full w-1/4 bg-[#F7931A]" />
+        <span className="h-full w-1/4 bg-[#FAD2A7]" />
+        <span className="h-full w-1/4 bg-[#B7CCF9]" />
+        <span className="h-full w-1/4 bg-[#2563EB]" />
+      </div>
+      <span
+        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-slate-900/90 dark:ring-[#0D131E] shadow-sm transition-transform duration-300"
+        style={{ left: `clamp(6px, ${clamped}%, calc(100% - 6px))` }}
+      />
+    </div>
+  );
+}
+
 export function Top100MarketView({
   currency,
   usdBrlRate,
@@ -137,6 +226,7 @@ export function Top100MarketView({
   const [sortKey, setSortKey] = useState<SortKey>('rank');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [lastSwap, setLastSwap] = useState<RankSwapNotice | null>(null);
+  const [sentiment, setSentiment] = useState<MarketSentiment | null>(null);
 
   const prevRankMapRef = useRef<Map<string, number>>(new Map());
   const newEntryUntilRef = useRef<Map<string, number>>(new Map());
@@ -260,6 +350,26 @@ export function Top100MarketView({
     },
     [applyRankingWithTracking]
   );
+
+  const loadSentiment = useCallback(async (forceRefresh = false) => {
+    try {
+      const data = await apiGetMarketSentiment(forceRefresh);
+      setSentiment(data);
+    } catch {
+      // keep previous sentiment value if temporary error
+    }
+  }, []);
+
+  // Initial fetch + periodic sentiment sync (every 5 minutes)
+  useEffect(() => {
+    void loadSentiment(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadSentiment(false);
+      }
+    }, 5 * 60_000);
+    return () => window.clearInterval(timer);
+  }, [loadSentiment]);
 
   // Initial fetch + periodic Market Cap ranking sync (pauses while tab is hidden)
   useEffect(() => {
@@ -512,15 +622,39 @@ export function Top100MarketView({
     );
   };
 
+  // Fallback Altcoin Season computed directly from loaded Top 100 (7d vs BTC) if sentiment endpoint is pending
+  const effectiveAltcoinSeason = useMemo(() => {
+    if (sentiment?.altcoinSeason) return sentiment.altcoinSeason;
+    const btc = top100.find((c) => c.symbol === 'BTC');
+    if (!btc || btc.change7dPct === null) return null;
+    const btc7 = btc.change7dPct;
+    const alts = top100.filter(
+      (c) => c.symbol !== 'BTC' && !STABLE_SYMBOLS.has(c.symbol) && c.change7dPct !== null
+    );
+    if (alts.length < 15) return null;
+    const beat = alts.filter((c) => (c.change7dPct ?? -Infinity) > btc7).length;
+    const value = Math.max(0, Math.min(100, Math.round((beat / alts.length) * 100)));
+    return {
+      value,
+      outperformingCount: beat,
+      totalEvaluated: alts.length,
+      btcChangePct: btc7,
+      periodLabel: '7d' as const,
+      labelPt: value <= 25 ? 'Temporada BTC' : value >= 75 ? 'Altcoin Season' : 'Neutro',
+    };
+  }, [sentiment, top100]);
+
+  const fearGreed = sentiment?.fearGreed ?? null;
+
   return (
     <div className="space-y-5">
-      {/* 4-Column Top 100 Market Summary */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border rd-card-ambient p-4">
+      {/* 5-Column Market Status Strip */}
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
+        <div className="rounded-xl border rd-card-ambient p-4 flex flex-col justify-between">
           <span className="block text-xs text-slate-600 dark:text-slate-400">
             Market Cap (Top 100)
           </span>
-          <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-1.5">
             <span className="text-lg sm:text-xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {summary
                 ? formatCompactVolume(summary.totalCap, currency, usdBrlRate)
@@ -540,11 +674,11 @@ export function Top100MarketView({
           </div>
         </div>
 
-        <div className="rounded-xl border rd-card-ambient p-4">
+        <div className="rounded-xl border rd-card-ambient p-4 flex flex-col justify-between">
           <span className="block text-xs text-slate-600 dark:text-slate-400">
             Volume global (24h)
           </span>
-          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-1.5">
             <span className="text-lg sm:text-xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {summary
                 ? formatCompactVolume(summary.totalVol, currency, usdBrlRate)
@@ -556,11 +690,11 @@ export function Top100MarketView({
           </div>
         </div>
 
-        <div className="rounded-xl border rd-card-ambient p-4">
+        <div className="rounded-xl border rd-card-ambient p-4 flex flex-col justify-between">
           <span className="block text-xs text-slate-600 dark:text-slate-400">
             Dominância BTC
           </span>
-          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-1.5">
             <span className="text-lg sm:text-xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {summary ? `${summary.btcDominance.toFixed(1)}%` : '—'}
             </span>
@@ -570,33 +704,78 @@ export function Top100MarketView({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={!summary?.topGainer}
-          onClick={() => {
-            if (!summary?.topGainer) return;
-            onInspectAsset({
-              coinId: summary.topGainer.id,
-              symbol: summary.topGainer.symbol,
-              name: summary.topGainer.name,
-            });
-          }}
-          className="rounded-xl border rd-card-ambient p-4 text-left hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        {/* Altcoin Season Index (replaces Maior alta 24h) */}
+        <div
+          className="rounded-xl border rd-card-ambient p-4 flex flex-col justify-between"
+          title={
+            effectiveAltcoinSeason
+              ? `${effectiveAltcoinSeason.outperformingCount} de ${effectiveAltcoinSeason.totalEvaluated} altcoins superaram o Bitcoin (${effectiveAltcoinSeason.periodLabel}) · ≤25 Temporada BTC · ≥75 Altcoin Season`
+              : 'Índice Altcoin Season (0 = Bitcoin · 100 = Altcoin)'
+          }
         >
-          <span className="block text-xs text-slate-600 dark:text-slate-400">
-            Maior alta (24h)
-          </span>
-          <div className="mt-1.5 flex items-baseline justify-between gap-2 min-w-0">
-            <span className="text-lg sm:text-xl font-mono font-bold text-slate-900 dark:text-slate-100 truncate">
-              {summary?.topGainer ? summary.topGainer.symbol : '—'}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+              Altcoin Season
             </span>
-            {summary?.topGainer && (
-              <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                {formatPercent(summary.topGainer.change24hPct)}
+            {effectiveAltcoinSeason && (
+              <span
+                className={`text-[11px] font-medium truncate ${
+                  effectiveAltcoinSeason.value <= 25
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : effectiveAltcoinSeason.value >= 75
+                    ? 'text-blue-600 dark:text-sky-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {effectiveAltcoinSeason.value <= 25
+                  ? 'Bitcoin'
+                  : effectiveAltcoinSeason.value >= 75
+                  ? 'Altcoin'
+                  : 'Neutro'}
               </span>
             )}
           </div>
-        </button>
+          {effectiveAltcoinSeason ? (
+            <div className="mt-2 flex items-center gap-3">
+              <span className="text-lg sm:text-xl font-mono font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                {effectiveAltcoinSeason.value}
+              </span>
+              <AltcoinSeasonBar value={effectiveAltcoinSeason.value} />
+            </div>
+          ) : (
+            <div className="mt-2 h-6 rounded bg-slate-200/70 dark:bg-white/[0.06] animate-pulse" />
+          )}
+        </div>
+
+        {/* Fear & Greed Index (Medo e Ganância) */}
+        <div
+          className="col-span-2 lg:col-span-1 rounded-xl border rd-card-ambient p-4 flex items-center justify-between gap-3"
+          title={
+            fearGreed
+              ? `Índice Medo e Ganância: ${fearGreed.value}/100 (${fearGreed.labelPt})${
+                  fearGreed.previousValue !== null ? ` · Ontem: ${fearGreed.previousValue}` : ''
+                }`
+              : 'Índice de sentimento Medo e Ganância do mercado cripto (0–100)'
+          }
+        >
+          <div className="min-w-0 space-y-1">
+            <span className="block text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+              Medo e Ganância
+            </span>
+            {fearGreed ? (
+              <p className={`text-xs font-semibold truncate ${fearGreedTextColor(fearGreed.value)}`}>
+                {fearGreed.labelPt}
+              </p>
+            ) : (
+              <div className="w-20 h-3.5 rounded bg-slate-200/70 dark:bg-white/[0.06] animate-pulse" />
+            )}
+          </div>
+          {fearGreed ? (
+            <FearGreedGauge value={fearGreed.value} />
+          ) : (
+            <div className="w-[88px] h-[46px] rounded-t-full bg-slate-200/70 dark:bg-white/[0.06] animate-pulse shrink-0" />
+          )}
+        </div>
       </section>
 
       {/* Main Live Top 100 Table Container */}
@@ -637,7 +816,10 @@ export function Top100MarketView({
             <button
               type="button"
               disabled={refreshing}
-              onClick={() => void loadTopMarket(true)}
+              onClick={() => {
+                void loadTopMarket(true);
+                void loadSentiment(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
